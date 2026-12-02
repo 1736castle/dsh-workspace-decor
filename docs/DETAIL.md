@@ -1,5 +1,7 @@
 ![Feature result](preview.svg)
 
+[中文](DETAIL.zh.md) · **English**
+
 # Workspace icon & color
 
 Give every workspace (the project folder groups in the left sidebar) an emoji icon and a colour, and tint that project's own block — its row and all of its sessions — with the colour. Out of the box every project already gets its own colour, derived from its id, so it stays the same across restarts; the emoji is optional. The hue comes from the project id, so adding or removing projects never recolours the others.
@@ -73,3 +75,7 @@ On every sync the client writes a small record to browser storage under `dsh-wor
 ```
 
 `rows` is how many workspace rows the sidebar exposes, `groups` how many project blocks were tinted, `decorated` how many rows carry the plugin's marks, `active` the workspace it resolved as the current project, `picker` how many open-picker items carry a colour dot at that moment, `chips` how many chat badges are on screen, `inputChips` how many composer-toolbar chips are mounted, and `colors` the colour each row ended up with (`auto: false` marks a colour you picked). It answers "is this plugin actually running here" without a DevTools console.
+
+## Uninstall
+
+Removing the bundle switches the plugin off immediately. Your stored icons and colours (`dsh-workspace-decor.v1`) can be cleared or kept for the next install.

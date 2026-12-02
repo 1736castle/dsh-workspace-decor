@@ -1,6 +1,6 @@
 {
   "name": "dsh-workspace-decor",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "type": "module",
   "description": "Workspace icon + colour labels, a per-project tint on each project’s session block in the sidebar, the same colour on every workspace-picker entry, a project chip in the composer toolbar, and an automatic sidebar jump to the project chosen in the workspace picker.",
   "license": "MIT",

@@ -16,7 +16,7 @@ Give every project in the DeepSeek Harness sidebar an icon and a colour — on i
 > 截图取自仓库自带的 `test/case.html` 演示和真实客户端界面，项目名均为示例数据。
 > Screenshots come from the bundled `test/case.html` harness and from the real client; the project names are demo data.
 
-**搜索关键词 · Search keywords**：工作区图标、项目颜色、侧栏配色、会话着色、工作区选择器 · workspace icon、project colour、sidebar tint、session colour、workspace picker、DSH plugin
+**搜索关键词 · Search keywords**：工作区、项目、图标、颜色、侧栏、配色、会话、着色、选择器、输入框、标签 · workspace、project、icon、colour、sidebar、tint、session、picker、composer chip、chat badge
 
 > 插件市场详情页的截图由本仓库根目录的 `screenshots.json` 声明（指向 `assets/` 下的图片），市场构建时自动抓取。
 > The screenshots on the market detail page are declared by `screenshots.json` at the repository root (pointing at the images under `assets/`); the market build picks them up automatically.
@@ -47,10 +47,10 @@ DSH 侧栏里每个工作区是一个项目块：项目行 + 它下面的会话�
 
 ### 搜索关键词
 
-插件市场按名称和描述搜索，本插件的描述里包含下面这些词，按它们都能找到：
+插件市场的搜索按名称和描述匹配（中文按连续的词串匹配，词与词之间不会自动拆分），插件条目里的中英文描述已经写进下面这些词，搜其中任意一个都能命中：
 
-- 中文：工作区、项目、图标、颜色、配色、侧栏、会话、区块着色、工作区选择器、输入框标签
-- English：workspace、project、icon、colour / color、sidebar、tint、session、picker、composer chip
+- 中文：工作区、项目、图标、颜色、侧栏、配色、会话、着色、选择器、输入框、标签
+- English：workspace、project、icon、colour、sidebar、tint、session、picker、composer chip
 
 ### 使用
 
@@ -98,10 +98,10 @@ Install it from the DSH plugin market (search for `dsh-workspace-decor`), or ins
 
 ### Search keywords
 
-The market searches a plugin's name and description, and the entry's descriptions carry these words, so either spelling finds it:
+The market searches a plugin's name and description. A Chinese query matches a contiguous run of characters, so use a single term rather than a phrase; both descriptions in the entry carry the words below and either one hits:
 
-- Chinese: 工作区、项目、图标、颜色、配色、侧栏、会话、区块着色、工作区选择器、输入框标签
-- English: workspace, project, icon, colour / color, sidebar, tint, session, picker, composer chip
+- Chinese: 工作区、项目、图标、颜色、侧栏、配色、会话、着色、选择器、输入框、标签
+- English: workspace, project, icon, colour, sidebar, tint, session, picker, composer chip
 
 ### Use
 

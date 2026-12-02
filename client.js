@@ -127,6 +127,20 @@ window.__ModuleLoader__.load({
       '[data-dws-row]:hover [data-dws-glyph]{display:inline-flex!important;}',
       '[data-dws-row][aria-expanded="false"] [data-dws-glyph]::before{opacity:.55;}',
       '[data-dws-glyph]{cursor:pointer;}',
+      /* workspace picker: the project colour also marks the picker entries ----- */
+      '.dws-menuDot{width:7px;height:7px;border-radius:50%;flex:0 0 auto;margin-right:1px;',
+      'background:var(--dws-accent,#4C8DFF);box-shadow:0 0 0 1.5px var(--dws-accent-soft,rgba(76,141,255,.18));}',
+      '[data-dws-menu-item]{position:relative;}',
+      '[data-dws-menu-item]{background-image:linear-gradient(var(--dws-accent-soft,transparent),var(--dws-accent-soft,transparent));}',
+      '[data-dws-pick="1"]{background:var(--dws-accent-soft,rgba(76,141,255,.14))!important;',
+      'border-color:var(--dws-accent-line,rgba(76,141,255,.42))!important;}',
+      /* in-conversation project chip: the same colour, inside the chat window -- */
+      '.dws-chip{display:inline-flex;align-items:center;gap:5px;max-width:170px;padding:2px 8px;',
+      'border-radius:999px;font-size:11px;line-height:1.6;color:var(--dws-accent,inherit);',
+      'background:var(--dws-accent-soft,rgba(76,141,255,.16));border:1px solid var(--dws-accent-line,transparent);}',
+      '.dws-chipGlyph{font-size:11px;line-height:1;}',
+      '.dws-chipLabel{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+      '.dws-turnChip{opacity:.92;}',
       /* project blocks: the block holding a project row and its sessions ------- */
       '[data-dws-group]{border-radius:10px;background:var(--dws-group-tint,transparent);',
       'transition:background .22s ease;}',
@@ -254,6 +268,9 @@ window.__ModuleLoader__.load({
     function dropAttr(node, name) {
       if (node.hasAttribute(name)) node.removeAttribute(name)
     }
+    function setVar(node, name, value) {
+      if (node.style.getPropertyValue(name) !== value) node.style.setProperty(name, value)
+    }
     function applyRow(row, folder, workspaceId, entry) {
       const icon = entry.icon
       const color = entry.color
@@ -321,6 +338,8 @@ window.__ModuleLoader__.load({
         applyRow(row, folderSpan(row), workspaceId, effectiveEntry(workspaceId))
       }
       syncGroups()
+      syncPicker()
+      syncTurnChip()
       writeDiagnostics()
     }
     let lastDiagnostics = ''
@@ -336,7 +355,9 @@ window.__ModuleLoader__.load({
           const entry = effectiveEntry(id)
           colors[String(id).slice(0, 8)] = { color: entry.color, auto: entry.auto }
         }
-        const payload = JSON.stringify({ rows: rows.length, groups: groupCount, decorated, active: activeWorkspaceId(), colors })
+        const picker = document.querySelectorAll('[data-dws-menu-item]').length
+        const chips = document.querySelectorAll('[data-dws-turn-chip]').length
+        const payload = JSON.stringify({ rows: rows.length, groups: groupCount, decorated, active: activeWorkspaceId(), picker, chips, colors })
         if (payload === lastDiagnostics) return
         lastDiagnostics = payload
         window.localStorage.setItem(STORAGE_KEY + '.diagnostics', JSON.stringify({
@@ -345,6 +366,8 @@ window.__ModuleLoader__.load({
           groups: groupCount,
           decorated,
           active: activeWorkspaceId(),
+          picker,
+          chips,
           colors,
         }))
       } catch (error) { /* storage unavailable */ }
@@ -413,6 +436,155 @@ window.__ModuleLoader__.load({
         if (section.style.getPropertyValue('--dws-group-tint') !== tint) section.style.setProperty('--dws-group-tint', tint)
         if (section.style.getPropertyValue('--dws-group-line') !== line) section.style.setProperty('--dws-group-line', line)
         if (section.style.getPropertyValue('--dws-group-select') !== select) section.style.setProperty('--dws-group-select', select)
+      }
+    }
+
+    /* -------------------------------------------- project colour outside the sidebar */
+    /* The picker that starts a new Session lists the Projects in a portal-rendered
+     * Menu; that Menu is React-owned, so its entries are marked here (same colour,
+     * same glyph) instead of being re-rendered. Text is the join key: a Project
+     * title is unique inside the Workspace snapshot. */
+    function titleOfRow(row) {
+      const el = row.querySelector('[class*="_title"]')
+      const text = el === null ? null : el.textContent
+      return typeof text === 'string' && text.trim() !== '' ? text.trim() : null
+    }
+    function titleOfWorkspace(workspaceId) {
+      for (const row of workspaceRows()) {
+        if (rowWorkspaceId(row) !== workspaceId) continue
+        const title = titleOfRow(row)
+        if (title !== null) return title
+      }
+      return null
+    }
+    function workspaceByTitle() {
+      const map = new Map()
+      for (const row of workspaceRows()) {
+        const workspaceId = rowWorkspaceId(row)
+        if (workspaceId === null) continue
+        const title = titleOfRow(row)
+        if (title !== null && !map.has(title)) map.set(title, workspaceId)
+      }
+      return map
+    }
+    function pickLabelOf(item) {
+      const label = item.querySelector('[class*="_itemLabel"]')
+      const text = label === null ? null : label.textContent
+      return typeof text === 'string' && text.trim() !== '' ? text.trim() : null
+    }
+    function ensureDot(node) {
+      let dot = node.querySelector('[data-dws-dot]')
+      if (dot === null) {
+        dot = document.createElement('span')
+        dot.className = 'dws-menuDot'
+        dot.setAttribute('data-dws-dot', '1')
+        dot.setAttribute('aria-hidden', 'true')
+        node.insertBefore(dot, node.firstChild)
+      }
+      return dot
+    }
+    function dropDot(node) {
+      const dot = node.querySelector('[data-dws-dot]')
+      if (dot !== null) dot.remove()
+    }
+    function paint(node, prefix, entry) {
+      setAttr(node, prefix, '1')
+      setVar(node, '--dws-accent', entry.color)
+      setVar(node, '--dws-accent-soft', colorToSoft(entry.color))
+      setVar(node, '--dws-accent-line', lineOf(entry.color, false))
+    }
+    function unpaint(node, prefix) {
+      dropAttr(node, prefix)
+      node.style.removeProperty('--dws-accent')
+      node.style.removeProperty('--dws-accent-soft')
+      node.style.removeProperty('--dws-accent-line')
+      dropDot(node)
+    }
+    function syncPicker() {
+      const byTitle = workspaceByTitle()
+      for (const menu of document.querySelectorAll('[role="menu"]')) {
+        const items = menu.querySelectorAll('button[role="menuitem"]')
+        for (const item of items) {
+          const label = pickLabelOf(item)
+          const workspaceId = label === null ? undefined : byTitle.get(label)
+          if (workspaceId === undefined) {
+            if (item.hasAttribute('data-dws-menu-item')) unpaint(item, 'data-dws-menu-item')
+            continue
+          }
+          paint(item, 'data-dws-menu-item', effectiveEntry(workspaceId))
+          ensureDot(item)
+        }
+      }
+      for (const button of document.querySelectorAll('button[aria-haspopup="menu"]')) {
+        if (button.querySelector('svg[data-icon^="dsw-icon-folder-"]') === null) continue
+        const text = typeof button.textContent === 'string' ? button.textContent.trim() : ''
+        const workspaceId = byTitle.has(text) ? byTitle.get(text) : null
+        if (workspaceId === null) {
+          if (button.hasAttribute('data-dws-pick')) unpaint(button, 'data-dws-pick')
+          continue
+        }
+        paint(button, 'data-dws-pick', effectiveEntry(workspaceId))
+        ensureDot(button)
+      }
+    }
+    /* The chat window has no seat for a Project badge, so the last turn-tail row
+     * (the one above the composer) carries one; the row is React-owned as well. */
+    function lastTurnAnchor() {
+      const tails = document.querySelectorAll('[data-chat-flow-kind="turn-tail"]')
+      if (tails.length > 0) {
+        const last = tails[tails.length - 1]
+        const end = last.querySelector('[data-clock="end"]')
+        if (end !== null) return end
+        const rows = last.querySelectorAll('[class*="_actions"]')
+        if (rows.length > 0) return rows[rows.length - 1]
+      }
+      const turns = document.querySelectorAll('[data-chat-turn]')
+      for (let i = turns.length - 1; i >= 0; i -= 1) {
+        const start = turns[i].querySelector('[data-clock="start"]')
+        if (start !== null) return start
+      }
+      return null
+    }
+
+    function syncTurnChip() {
+      const workspaceId = activeWorkspaceId()
+      let keep = null
+      if (workspaceId !== null) {
+        const anchor = lastTurnAnchor()
+        if (anchor !== null) {
+          let chip = anchor.querySelector('[data-dws-turn-chip]')
+          if (chip === null) {
+            chip = document.createElement('span')
+            chip.className = 'dws-chip dws-turnChip'
+            chip.setAttribute('data-dws-turn-chip', '1')
+            anchor.appendChild(chip)
+          }
+          const entry = effectiveEntry(workspaceId)
+          const title = titleOfWorkspace(workspaceId) || workspaceId
+          const glyph = entry.icon !== null ? entry.icon : '●'
+          const key = [workspaceId, glyph, title, entry.color].join('\u0000')
+          if (chip.getAttribute('data-dws-key') !== key) {
+            chip.setAttribute('data-dws-key', key)
+            while (chip.firstChild !== null) chip.removeChild(chip.firstChild)
+            const mark = document.createElement('span')
+            mark.className = 'dws-chipGlyph'
+            mark.setAttribute('aria-hidden', 'true')
+            mark.textContent = glyph
+            const label = document.createElement('span')
+            label.className = 'dws-chipLabel'
+            label.textContent = title
+            chip.appendChild(mark)
+            chip.appendChild(label)
+          }
+          setVar(chip, '--dws-accent', entry.color)
+          setVar(chip, '--dws-accent-soft', colorToSoft(entry.color))
+          setVar(chip, '--dws-accent-line', lineOf(entry.color, false))
+          chip.setAttribute('title', title)
+          keep = chip
+        }
+      }
+      for (const chip of document.querySelectorAll('[data-dws-turn-chip]')) {
+        if (chip !== keep) chip.remove()
       }
     }
 
@@ -546,6 +718,48 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'dws-root', style: { pointerEvents: 'none' } }, children)
     }
 
+    /* A seat-rendered chip for the Session header: it names the Project the open
+     * Session belongs to, in that Project's colour. */
+    function ProjectChip(props) {
+      const [, bump] = React.useState(0)
+      React.useEffect(() => {
+        const off = subscribe(() => bump(value => value + 1))
+        return off
+      }, [])
+      const sessionId = props !== null && typeof props === 'object' ? props.decorSessionId : null
+      const useWorkspaces = props !== null && typeof props === 'object' ? props.useWorkspaces : null
+      if (typeof sessionId !== 'string' || sessionId === '' || typeof useWorkspaces !== 'function') return null
+      let view = null
+      try {
+        const snapshot = useWorkspaces(state => state)
+        const items = snapshot !== null && Array.isArray(snapshot.items) ? snapshot.items : []
+        for (const item of items) {
+          if (item === null || !Array.isArray(item.sessionIds)) continue
+          if (item.sessionIds.indexOf(sessionId) === -1) continue
+          view = item
+          break
+        }
+      } catch (error) {
+        warn(error, 'session chip')
+      }
+      if (view === null) return null
+      const entry = effectiveEntry(view.workspaceId)
+      const title = typeof view.title === 'string' && view.title !== '' ? view.title : String(view.workspaceId)
+      const path = typeof view.path === 'string' && view.path !== '' ? view.path : undefined
+      return h('span', {
+        className: 'dws-chip',
+        'data-dws-session-chip': '1',
+        title: path === undefined ? title : path,
+        style: {
+          color: entry.color,
+          backgroundColor: colorToSoft(entry.color),
+          borderColor: lineOf(entry.color, false),
+        },
+      },
+      h('span', { className: 'dws-chipGlyph', 'aria-hidden': 'true' }, entry.icon !== null ? entry.icon : '●'),
+      h('span', { className: 'dws-chipLabel' }, title))
+    }
+
     /* ---------------------------------------------------------- style + DOM */
     function installStyle(tagId) {
       const existing = Array.from(document.querySelectorAll('style[data-plugin-css="' + tagId + '"]'))
@@ -596,6 +810,9 @@ window.__ModuleLoader__.load({
         section.style.removeProperty('--dws-group-line')
         section.style.removeProperty('--dws-group-select')
       }
+      for (const item of document.querySelectorAll('[data-dws-menu-item]')) unpaint(item, 'data-dws-menu-item')
+      for (const button of document.querySelectorAll('[data-dws-pick]')) unpaint(button, 'data-dws-pick')
+      for (const chip of document.querySelectorAll('[data-dws-turn-chip]')) chip.remove()
     }
 
     const en = {
@@ -785,6 +1002,13 @@ window.__ModuleLoader__.load({
           run: () => openDialog({ workspaceId, displayTitle }),
         }],
       })), 'workspace-decor: context menu')
+      ctx.effect(() => safe('session chip', () => ctx.slots.inject('conversation.session.header.utilities', () => ctx.slots.register({
+        name: 'conversation.session.header.utilities',
+        id: 'workspace-decor.session-chip',
+        order: -100,
+        locale: NS,
+        inject: sessionId => ({ decorSessionId: sessionId }),
+      }, ProjectChip))), 'workspace-decor: session chip')
       ctx.effect(() => safe('overlay', () => ctx.slots.inject('shell.overlay', () => ctx.slots.register({
         name: 'shell.overlay',
         id: 'workspace-decor.overlay',

@@ -1,8 +1,8 @@
 {
   "name": "dsh-workspace-decor",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "type": "module",
-  "description": "Workspace icon + color labels, and a per-project tint on each project's session block in the sidebar.",
+  "description": "Workspace icon + colour labels, a per-project tint on each project’s session block in the sidebar, the same colour on every workspace-picker entry, and a project chip inside the conversation window.",
   "license": "MIT",
   "author": "1736castle",
   "keywords": [
@@ -11,7 +11,9 @@
     "deepseek-harness",
     "workspace",
     "sidebar",
-    "theme"
+    "theme",
+    "session",
+    "picker"
   ],
   "repository": {
     "type": "git",
@@ -52,7 +54,8 @@
         "@deepseek-ai/dsh-client-ui-sidebar",
         "@deepseek-ai/dsh-client-ui-context-menu",
         "@deepseek-ai/dsh-client-ui-theme",
-        "@deepseek-ai/dsh-client-locale"
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-conversation"
       ]
     }
   }

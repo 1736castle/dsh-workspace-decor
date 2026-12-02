@@ -24,6 +24,15 @@ The sidebar renders every project as one block: the project row, then the sessio
 
 The tint is mixed with `transparent` (`color-mix(in srgb, <project colour> 14%, transparent)`), so the sidebar's own background — including an image wallpaper — still shows through and text contrast is unaffected. Nothing outside the project blocks is repainted: the window background, the links, the message bubbles and the theme's accent colours are left exactly as the theme defines them.
 
+## Outside the sidebar
+
+The colour is not only a sidebar decoration — it is repeated anywhere the client makes you choose a project or reminds you which project you are in, so a wrong scope is visible at once.
+
+- **Workspace picker (new chat)** — the “选择工作区” menu above the composer lists every project; each row shows a dot in that project's colour and a faint tint of it, and the closed trigger shows the dot and tint of the project currently selected. Titles alone are easy to misread when two projects have similar names; the colour is the same cue as the sidebar.
+- **Chat badges** — a pill with the project's glyph and title sits in the session header (right side) and again at the end of the newest message, immediately after the token count and time. The header one is rendered through the client's own slot for session headers, so it follows the session; the turn-line one is attached to the last turn's meta row and moves down as the conversation grows.
+
+Picking a different colour updates all of them live: the sidebar rows, the project block, the picker and the chat badges all read the same stored entry.
+
 ## Implementation notes
 
 - Project blocks are found by the sidebar's own structure: a container whose class carries `groupSection`, holding a `[data-row-key="workspace:<id>"]` row. The block's own project row is the first child that is not itself a nested project block, so a sub-project further down the tree never lends its colour to its parent.
@@ -31,6 +40,8 @@ The tint is mixed with `transparent` (`color-mix(in srgb, <project colour> 14%, 
 - Workspace rows have no decoration slot in the DSH client API, so row decoration is applied to the row element itself (`data-row-key="workspace:…"`). It is re-applied whenever the sidebar re-renders; unknown attributes on the row are harmless to the host.
 - The active project is found from the same rows (the folder glyph the client marks as active), not from a private store, so the stronger tint follows whatever the sidebar currently shows as the open workspace.
 - In the flat ("In one list") grouping mode there are no project blocks to tint; row icons and colours still work there.
+- The picker menu is a portal rendered by the client, so it has no decoration slot either: items are matched by their exact title text against the titles the sidebar shows (ties are not an issue because the host refuses duplicate workspace titles), then marked with `data-dws-menu-item` and the accent custom properties; the trigger button (has a folder glyph and an `aria-haspopup="menu"`) gets `data-dws-pick`. Items that match no project (“添加工作区…”) are left untouched.
+- The header badge is a real slot occupant on `conversation.session.header.utilities`; because that seat passes no session id, the plugin injects one (`inject: (sessionId) => ({ decorSessionId: sessionId })`) and resolves the project through the client's `useWorkspaces` hook (`items[].sessionIds`). The turn-line badge is a DOM node appended after the last `[data-chat-flow-kind="turn-tail"]` row's meta group.
 
 ## Install
 
@@ -54,7 +65,7 @@ An already running window picks the enabled bundle up without a restart: the hos
 On every sync the client writes a small record to browser storage under `dsh-workspace-decor.v1.diagnostics`:
 
 ```json
-{ "at": "…", "rows": 4, "groups": 4, "decorated": 4, "active": "<workspace id>", "colors": { "<id prefix>": { "color": "#4C8DFF", "auto": true } } }
+{ "at": "…", "rows": 4, "groups": 4, "decorated": 4, "active": "<workspace id>", "picker": 0, "chips": 2, "colors": { "<id prefix>": { "color": "#4C8DFF", "auto": true } } }
 ```
 
-`rows` is how many workspace rows the sidebar exposes, `groups` how many project blocks were tinted, `decorated` how many rows carry the plugin's marks, `active` the workspace it resolved as the current project, and `colors` the colour each row ended up with (`auto: false` marks a colour you picked). It answers "is this plugin actually running here" without a DevTools console.
+`rows` is how many workspace rows the sidebar exposes, `groups` how many project blocks were tinted, `decorated` how many rows carry the plugin's marks, `active` the workspace it resolved as the current project, `picker` how many open-picker items carry a colour dot at that moment, `chips` how many chat badges are on screen, and `colors` the colour each row ended up with (`auto: false` marks a colour you picked). It answers "is this plugin actually running here" without a DevTools console.

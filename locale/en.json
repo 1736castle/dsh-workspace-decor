@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Workspace icon & color",
-    "description": "Give each workspace an emoji icon and a color dot. The sidebar shows them on the project row, and each project's own block of sessions is tinted with that color — the active project slightly stronger. Right-click a workspace and pick “Icon & color” to set them.",
+    "description": "Give each workspace an emoji icon and a color dot. The sidebar shows them on the project row, and each project's own block of sessions is tinted with that color — the active project slightly stronger. The workspace picker that opens when you start a new chat colours every project the same way, and an open conversation shows a colour pill for its project in the session header and at the end of the newest message, so a wrong scope is visible before you type. Right-click a workspace and pick “Icon & color” to set them.",
     "detail": "docs/DETAIL.md"
   }
 }

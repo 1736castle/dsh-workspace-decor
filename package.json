@@ -9,11 +9,19 @@
     "dsh",
     "dsh-plugin",
     "deepseek-harness",
+    "deepseek",
     "workspace",
+    "workspace-icon",
+    "workspace-color",
+    "workspace-colour",
     "sidebar",
+    "sidebar-tint",
     "theme",
     "session",
-    "picker"
+    "picker",
+    "project-colors",
+    "emoji-icon",
+    "chat-ui"
   ],
   "repository": {
     "type": "git",

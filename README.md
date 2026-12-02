@@ -16,6 +16,11 @@ Give every project in the DeepSeek Harness sidebar an icon and a colour — on i
 > 截图取自仓库自带的 `test/case.html` 演示和真实客户端界面，项目名均为示例数据。
 > Screenshots come from the bundled `test/case.html` harness and from the real client; the project names are demo data.
 
+**搜索关键词 · Search keywords**：工作区图标、项目颜色、侧栏配色、会话着色、工作区选择器 · workspace icon、project colour、sidebar tint、session colour、workspace picker、DSH plugin
+
+> 插件市场详情页的截图由本仓库根目录的 `screenshots.json` 声明（指向 `assets/` 下的图片），市场构建时自动抓取。
+> The screenshots on the market detail page are declared by `screenshots.json` at the repository root (pointing at the images under `assets/`); the market build picks them up automatically.
+
 ---
 
 ## 中文
@@ -39,6 +44,13 @@ DSH 侧栏里每个工作区是一个项目块：项目行 + 它下面的会话�
 ### 安装
 
 在 DSH 插件市场搜索 `dsh-workspace-decor` 安装，或把本仓库作为本地 bundle 安装。浏览器代码已预构建，无需构建步骤、无运行时依赖。
+
+### 搜索关键词
+
+插件市场按名称和描述搜索，本插件的描述里包含下面这些词，按它们都能找到：
+
+- 中文：工作区、项目、图标、颜色、配色、侧栏、会话、区块着色、工作区选择器、输入框标签
+- English：workspace、project、icon、colour / color、sidebar、tint、session、picker、composer chip
 
 ### 使用
 
@@ -83,6 +95,13 @@ Every workspace in the DSH sidebar renders as one project block: the project row
 ### Install
 
 Install it from the DSH plugin market (search for `dsh-workspace-decor`), or install this repository as a bundle. The package ships its browser code prebuilt: zero runtime dependencies and no build step.
+
+### Search keywords
+
+The market searches a plugin's name and description, and the entry's descriptions carry these words, so either spelling finds it:
+
+- Chinese: 工作区、项目、图标、颜色、配色、侧栏、会话、区块着色、工作区选择器、输入框标签
+- English: workspace, project, icon, colour / color, sidebar, tint, session, picker, composer chip
 
 ### Use
 

@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>workspace-decor group tint harness</title>
+<style>
+  :root {
+    --dsw-radius-md: 6px;
+    --dsh-sidebar-row-padding: 8px;
+    --dsh-sidebar-label-gap: 6px;
+    --dsh-sidebar-paint-inset: 4px;
+    --dsw-alias-label-primary: #0f1115;
+    --dsw-alias-label-secondary: #61666b;
+    --dsw-alias-interactive-bg-hover: rgba(15,17,21,.06);
+    --dsw-specific-sidebar-fill: #fafafa;
+    --dsw-alias-link: #2f6feb;
+    --dsw-alias-state-business-primary: #2f6feb;
+    --dsw-alias-border-l3: rgba(15,17,21,.18);
+    --dsw-alias-bg-mask-1: rgba(15,17,21,.35);
+    --dsw-alias-bg-base: #ffffff;
+    --dsw-alias-bg-l1: rgba(15,17,21,.05);
+    --dsw-alias-bg-l2: rgba(15,17,21,.09);
+    --dsw-alias-bg-l3: rgba(15,17,21,.14);
+  }
+  html, body { height: 100%; margin: 0; background: #eceff3; color: #0f1115;
+    font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif; }
+  .frame { height: 100vh; display: grid; grid-template-columns: 300px 1fr; }
+  .sidebar { background: var(--dsw-specific-sidebar-fill); padding: 10px 8px; box-sizing: border-box; }
+  .sectionTitle { font-size: 12px; opacity: .55; padding: 6px 8px 8px; }
+  .center { padding: 24px; font-size: 13px; opacity: .65; }
+
+  /* mirror the host's group + row structure */
+  .list { display: flex; flex-direction: column; }
+  .xb_groupSection { position: relative; }
+  .xb_groupSection + .xb_groupSection { margin-top: 4px; }
+  .xb_groupSection > * + * { margin-top: 2px; }
+  .xb_projectRowWrap { }
+  .xb_projectRow, .xb_sessionRow {
+    display: flex; align-items: center; gap: 6px; border-radius: var(--dsw-radius-md);
+    border-inline: var(--dsh-sidebar-paint-inset) solid transparent; background-clip: padding-box;
+    box-sizing: border-box; padding: 0 8px;
+    padding-inline-start: calc(8px - var(--dsh-sidebar-paint-inset)) ; height: 32px; cursor: pointer;
+  }
+  .xb_projectRow:hover, .xb_sessionRow.selected { background-color: var(--dsw-alias-interactive-bg-hover); }
+  .xb_slot { flex: none; width: 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; }
+  .xb_chevron { color: rgba(15,17,21,.45); width: 14px; }
+  .xb_folder { color: #61666b; }
+  .xb_folderActive { color: var(--dsw-alias-state-business-primary); }
+  .xb_folder svg, .xb_chevron svg { width: 16px; height: 16px; }
+  .xb_title { flex: 1; min-width: 0; font-size: 13px; font-weight: 500;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .xb_sessionRow .xb_title { font-weight: 400; }
+  .xb_time { font-size: 11px; color: rgba(15,17,21,.45); flex: none; }
+  .xb_overflow { display: block; width: 100%; border: 0; background: transparent; height: 24px;
+    font-size: 12px; color: rgba(15,17,21,.5); cursor: pointer; }
+  .overlayLayer { position: fixed; inset: 0; z-index: 20; pointer-events: none; }
+  .overlayLayer > * { pointer-events: auto; }
+</style>
+</head>
+<body>
+  <div class="frame">
+    <div class="sidebar">
+      <div class="sectionTitle">工作区</div>
+      <div class="list" id="list" role="tree"></div>
+    </div>
+    <div class="center">主内容区（harness：只验证侧栏项目块着色）</div>
+  </div>
+  <div class="overlayLayer" id="overlays"></div>
+
+<script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+<script>
+  const SEED_KEY = 'dsh-workspace-decor.v1'
+  window.localStorage.setItem(SEED_KEY, JSON.stringify({
+    '24348808-d63d-4bfc-bdda-c3d692c493e5': { icon: '🧠', color: '#F59F00' },
+    'd952e8a3-32fa-4bc1-8cbf-58583127dd98': { icon: '🚢', color: '#F76707' },
+    '7f3b1c22-9a41-4b57-8f21-6411d0f4aa10': { color: '#12B886' }
+  }))
+
+  const folderSvg = '<svg viewBox="0 0 16 16" fill="none"><path d="M2.5 4.5h4l1 1.5h6v7h-11z" stroke="currentColor" stroke-width="1.2"/></svg>'
+  const chevronSvg = '<svg viewBox="0 0 16 16" fill="none"><path d="M5 3l5 5-5 5" stroke="currentColor" stroke-width="1.2"/></svg>'
+
+  // Mirrors the host: groupSection > project row wrapper + session rows + overflow
+  const projects = [
+    {
+      id: '24348808-d63d-4bfc-bdda-c3d692c493e5',
+      title: '15年修行',
+      active: true,
+      sessions: [
+        { id: 's-1', title: '请帮我分析需要提升什么', time: '1天' },
+        { id: 's-2', title: '搭建跨智能体的记忆交接层', time: '1天' },
+      ],
+      children: [],
+    },
+    {
+      id: 'd952e8a3-32fa-4bc1-8cbf-58583127dd98',
+      title: '巷港彭记',
+      active: false,
+      selected: 's-4',
+      sessions: [
+        { id: 's-3', title: '发送最新公司章程', time: '5小时' },
+        { id: 's-4', title: '待办清单改用文字分块发送', time: '19小时' },
+        { id: 's-5', title: '查港澳新资料结构问题', time: '20小时', hidden: true },
+      ],
+      children: [],
+    },
+    {
+      id: '7f3b1c22-9a41-4b57-8f21-6411d0f4aa10',
+      title: 'DSH 插件',
+      active: false,
+      sessions: [
+        { id: 's-6', title: '新会话', time: '刚刚' },
+        { id: 's-7', title: '测试分组的颜色记忆', time: '2小时' },
+      ],
+      children: [
+        { id: '9c55d0aa-3f10-4c9e-93aa-1f0b3d57c2d8', title: '子项目', active: false,
+          sessions: [{ id: 's-8', title: '子项目里的会话', time: '3小时' }], children: [] },
+      ],
+    },
+  ]
+
+  function rowHtml(opts) {
+    return '<span class="xb_slot xb_folder' + (opts.active ? ' xb_folderActive' : '') + '">' + folderSvg + '</span>' +
+      '<span class="xb_slot xb_chevron">' + chevronSvg + '</span>' +
+      '<span class="xb_title">' + opts.title + '</span>' +
+      (opts.time ? '<span class="xb_time">' + opts.time + '</span>' : '')
+  }
+
+  function buildGroup(project, list) {
+    const section = document.createElement('div')
+    section.className = 'xb_groupSection'
+    section.setAttribute('style', '--dsh-workspace-indent:0px')
+
+    const wrap = document.createElement('div')
+    wrap.className = 'xb_projectRowWrap'
+    const row = document.createElement('div')
+    row.className = 'xb_projectRow'
+    row.setAttribute('data-row-key', 'workspace:' + project.id)
+    row.setAttribute('role', 'treeitem')
+    row.setAttribute('aria-expanded', project.children.length > 0 ? 'true' : 'false')
+    row.innerHTML = rowHtml(project)
+    wrap.appendChild(row)
+    section.appendChild(wrap)
+
+    for (const child of project.children) section.appendChild(buildGroup(child, list))
+    for (const session of project.sessions) {
+      const sr = document.createElement('div')
+      sr.className = 'xb_sessionRow' + (session.id === project.selected ? ' selected' : '')
+      sr.setAttribute('data-row-key', 'session:' + session.id)
+      sr.setAttribute('role', 'treeitem')
+      sr.innerHTML = rowHtml(session)
+      section.appendChild(sr)
+    }
+    if (project.sessions.some(s => s.hidden)) {
+      const more = document.createElement('button')
+      more.className = 'xb_overflow'
+      more.setAttribute('data-row-key', 'overflow:' + project.id)
+      more.textContent = '展开其余 1 个会话'
+      section.appendChild(more)
+    }
+    return section
+  }
+
+  const list = document.getElementById('list')
+  for (const project of projects) list.appendChild(buildGroup(project, list))
+
+  window.__captured = null
+  window.__ModuleLoader__ = { load(options) { window.__captured = options } }
+  window.__dictionaries = {}
+  window.__menus = []
+  window.__slots = []
+  window.__ctx = {
+    effect(cb) { const dispose = cb(); return typeof dispose === 'function' ? dispose : () => {} },
+    on() { return () => {} },
+    locale: {
+      register(ns, dicts) { window.__dictionaries[ns] = dicts; return () => {} },
+      bind(ns) { return key => (window.__dictionaries[ns] && (window.__dictionaries[ns].zh[key] ?? window.__dictionaries[ns].en[key])) || key }
+    },
+    slots: {
+      inject(name, cb) { cb() },
+      register(options, component) { window.__slots.push({ options, component }); return () => {} }
+    },
+    contextMenus: { register(options) { window.__menus.push(options); return () => {} } },
+    get() { return undefined }
+  }
+</script>
+<script src="../client.js"></script>
+<script>
+  window.__plugin = window.__captured.factory(function (name) {
+    if (name === 'react') return window.React
+    throw new Error('unexpected require ' + name)
+  })
+  window.__plugin.apply(window.__ctx)
+
+  const overlayEntry = window.__slots.find(entry => entry.options && entry.options.name === 'shell.overlay')
+  if (overlayEntry !== undefined) {
+    window.ReactDOM.createRoot(document.getElementById('overlays')).render(window.React.createElement(overlayEntry.component))
+  }
+
+  // Report what the plugin actually did, for the screenshot run to assert on.
+  window.__report = () => {
+    const out = []
+    for (const section of document.querySelectorAll('div[class*="groupSection"]')) {
+      const row = Array.from(section.children).find(kid =>
+        !(typeof kid.className === 'string' && kid.className.includes('groupSection')) &&
+        (kid.getAttribute('data-row-key') || '').startsWith('workspace:'))
+      out.push({
+        title: row ? row.querySelector('.xb_title').textContent : null,
+        tinted: section.getAttribute('data-dws-group') === '1',
+        active: section.getAttribute('data-dws-group-active') === '1',
+        tint: section.style.getPropertyValue('--dws-group-tint'),
+        background: window.getComputedStyle(section).backgroundColor,
+      })
+    }
+    return out
+  }
+</script>
+</body>
+</html>

@@ -1,0 +1,59 @@
+{
+  "name": "dsh-workspace-decor",
+  "version": "0.5.0",
+  "type": "module",
+  "description": "Workspace icon + color labels, and a per-project tint on each project's session block in the sidebar.",
+  "license": "MIT",
+  "author": "1736castle",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "workspace",
+    "sidebar",
+    "theme"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/1736castle/dsh-workspace-decor.git"
+  },
+  "homepage": "https://github.com/1736castle/dsh-workspace-decor#readme",
+  "bugs": {
+    "url": "https://github.com/1736castle/dsh-workspace-decor/issues"
+  },
+  "exports": {
+    "./package.json": "./package.json",
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./icon": "./icon.svg",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "icon.svg",
+    "README.md",
+    "preview.svg",
+    "docs",
+    "locale/*.json",
+    "assets",
+    "screenshots.json"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-context-menu",
+        "@deepseek-ai/dsh-client-ui-theme",
+        "@deepseek-ai/dsh-client-locale"
+      ]
+    }
+  }
+}

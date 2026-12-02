@@ -141,6 +141,15 @@ window.__ModuleLoader__.load({
       '.dws-chipGlyph{font-size:11px;line-height:1;}',
       '.dws-chipLabel{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
       '.dws-turnChip{opacity:.92;}',
+      /* the same project chip, in the composer toolbar (left of the model seat) */
+      '.dws-inputChip{flex:0 1 auto;min-width:0;max-width:150px;margin-left:2px;',
+      'font:inherit;cursor:pointer;user-select:none;}',
+      '.dws-inputChip:hover{filter:brightness(1.06);}',
+      '.dws-inputChip:active{transform:translateY(.5px);}',
+      '.dws-inputChip .dws-chipLabel{min-width:0;max-width:112px;}',
+      '.dws-inputChipCompact .dws-chipLabel{display:none;}',
+      '.dws-inputChipCompact{max-width:none;padding:0 7px;height:24px;}',
+      '@media (max-width:1180px){.dws-inputChip .dws-chipLabel{max-width:64px;}}',
       /* project blocks: the block holding a project row and its sessions ------- */
       '[data-dws-group]{border-radius:10px;background:var(--dws-group-tint,transparent);',
       'transition:background .22s ease;}',
@@ -340,6 +349,7 @@ window.__ModuleLoader__.load({
       syncGroups()
       syncPicker()
       syncTurnChip()
+      syncInputChip()
       writeDiagnostics()
     }
     let lastDiagnostics = ''
@@ -357,7 +367,8 @@ window.__ModuleLoader__.load({
         }
         const picker = document.querySelectorAll('[data-dws-menu-item]').length
         const chips = document.querySelectorAll('[data-dws-turn-chip]').length
-        const payload = JSON.stringify({ rows: rows.length, groups: groupCount, decorated, active: activeWorkspaceId(), picker, chips, colors })
+        const inputChips = document.querySelectorAll('[data-dws-input-chip]').length
+        const payload = JSON.stringify({ rows: rows.length, groups: groupCount, decorated, active: activeWorkspaceId(), picker, chips, inputChips, colors })
         if (payload === lastDiagnostics) return
         lastDiagnostics = payload
         window.localStorage.setItem(STORAGE_KEY + '.diagnostics', JSON.stringify({
@@ -368,6 +379,7 @@ window.__ModuleLoader__.load({
           active: activeWorkspaceId(),
           picker,
           chips,
+          inputChips,
           colors,
         }))
       } catch (error) { /* storage unavailable */ }
@@ -467,6 +479,61 @@ window.__ModuleLoader__.load({
       }
       return map
     }
+    function workspaceRowById(workspaceId) {
+      for (const row of workspaceRows()) {
+        if (rowWorkspaceId(row) === workspaceId) return row
+      }
+      return null
+    }
+    /* The sidebar keeps its list inside one scroll area; a pick inside the project
+     * picker has to leave the list on the picked project, not somewhere above it. */
+    function sectionOfRow(row) {
+      let node = row.parentElement
+      while (node !== null && node !== document.body) {
+        if (typeof node.className === 'string' && node.className.indexOf('groupSection') >= 0) return node
+        node = node.parentElement
+      }
+      return row
+    }
+    function scrollBoxOf(element) {
+      let node = element.parentElement
+      while (node !== null && node !== document.body) {
+        const style = window.getComputedStyle(node)
+        if ((style.overflowY === 'auto' || style.overflowY === 'scroll' || style.overflowY === 'overlay')
+          && node.scrollHeight > node.clientHeight + 2) return node
+        node = node.parentElement
+      }
+      return null
+    }
+    function revealWorkspace(workspaceId) {
+      const row = workspaceRowById(workspaceId)
+      if (row === null) return false
+      const section = sectionOfRow(row)
+      const box = scrollBoxOf(section)
+      if (box === null) {
+        section.scrollIntoView({ block: 'center', behavior: 'smooth' })
+        return true
+      }
+      const boxRect = box.getBoundingClientRect()
+      const rect = section.getBoundingClientRect()
+      const offset = rect.top - boxRect.top + box.scrollTop
+      const margin = Math.max(0, (box.clientHeight - Math.min(rect.height, box.clientHeight)) / 2)
+      const target = Math.min(box.scrollHeight - box.clientHeight, Math.max(0, offset - margin))
+      if (Math.abs(box.scrollTop - target) < 2) return true
+      if (typeof box.scrollTo === 'function') box.scrollTo({ top: target, behavior: 'smooth' })
+      else box.scrollTop = target
+      return true
+    }
+    function scheduleReveal(workspaceId, settle) {
+      if (typeof workspaceId !== 'string' || workspaceId === '') return
+      let tries = 0
+      const step = () => {
+        tries += 1
+        if (!revealWorkspace(workspaceId) && tries < 10) window.setTimeout(step, 90)
+      }
+      window.setTimeout(step, 40)
+      if (settle !== false) window.setTimeout(() => revealWorkspace(workspaceId), 320)
+    }
     function pickLabelOf(item) {
       const label = item.querySelector('[class*="_itemLabel"]')
       const text = label === null ? null : label.textContent
@@ -509,9 +576,11 @@ window.__ModuleLoader__.load({
           const workspaceId = label === null ? undefined : byTitle.get(label)
           if (workspaceId === undefined) {
             if (item.hasAttribute('data-dws-menu-item')) unpaint(item, 'data-dws-menu-item')
+            dropAttr(item, 'data-dws-menu-id')
             continue
           }
           paint(item, 'data-dws-menu-item', effectiveEntry(workspaceId))
+          setAttr(item, 'data-dws-menu-id', workspaceId)
           ensureDot(item)
         }
       }
@@ -523,6 +592,11 @@ window.__ModuleLoader__.load({
           if (button.hasAttribute('data-dws-pick')) unpaint(button, 'data-dws-pick')
           continue
         }
+        /* A keyboard pick closes the menu and only changes this trigger's label, so
+         * the label itself is the second signal that the sidebar has to follow. */
+        const previous = button.getAttribute('data-dws-pick-title')
+        if (previous !== null && previous !== text) scheduleReveal(workspaceId)
+        setAttr(button, 'data-dws-pick-title', text)
         paint(button, 'data-dws-pick', effectiveEntry(workspaceId))
         ensureDot(button)
       }
@@ -585,6 +659,66 @@ window.__ModuleLoader__.load({
       }
       for (const chip of document.querySelectorAll('[data-dws-turn-chip]')) {
         if (chip !== keep) chip.remove()
+      }
+    }
+
+    /* The composer toolbar has one empty seat between the mode chips and the model
+     * selector; the active project sits there with the same colour and glyph. */
+    const INPUT_SLOT = '[data-slot="conversation.input.left"]'
+    function inputChip(box, workspaceId) {
+      let chip = box.querySelector('[data-dws-input-chip]')
+      if (chip === null) {
+        chip = document.createElement('button')
+        chip.type = 'button'
+        chip.className = 'dws-chip dws-inputChip'
+        chip.setAttribute('data-dws-input-chip', '1')
+        box.appendChild(chip)
+      }
+      /* The toolbar wraps onto a second line when the conversation pane is narrow;
+       * the chip keeps its colour there and drops the title instead. */
+      const card = box.closest('[data-composer-card]')
+      const compact = card !== null && card.clientWidth > 0 && card.clientWidth < 470
+      if (chip.classList.contains('dws-inputChipCompact') !== compact) {
+        chip.classList.toggle('dws-inputChipCompact', compact)
+      }
+      const entry = effectiveEntry(workspaceId)
+      const title = titleOfWorkspace(workspaceId) || workspaceId
+      const glyph = entry.icon !== null ? entry.icon : '●'
+      const key = [workspaceId, glyph, title, entry.color].join('\u0000')
+      if (chip.getAttribute('data-dws-key') !== key) {
+        chip.setAttribute('data-dws-key', key)
+        while (chip.firstChild !== null) chip.removeChild(chip.firstChild)
+        const mark = document.createElement('span')
+        mark.className = 'dws-chipGlyph'
+        mark.setAttribute('aria-hidden', 'true')
+        mark.textContent = glyph
+        const label = document.createElement('span')
+        label.className = 'dws-chipLabel'
+        label.textContent = title
+        chip.appendChild(mark)
+        chip.appendChild(label)
+      }
+      chip.setAttribute('data-dws-workspace', workspaceId)
+      setVar(chip, '--dws-accent', entry.color)
+      setVar(chip, '--dws-accent-soft', colorToSoft(entry.color))
+      setVar(chip, '--dws-accent-line', lineOf(entry.color, false))
+      chip.setAttribute('title', title)
+      chip.setAttribute('aria-label', translate('jump') + ' · ' + title)
+      return chip
+    }
+    function syncInputChip() {
+      const workspaceId = activeWorkspaceId()
+      const boxes = document.querySelectorAll(INPUT_SLOT)
+      for (const box of boxes) {
+        if (workspaceId === null) {
+          const stale = box.querySelector('[data-dws-input-chip]')
+          if (stale !== null) stale.remove()
+          continue
+        }
+        inputChip(box, workspaceId)
+      }
+      for (const chip of document.querySelectorAll('[data-dws-input-chip]')) {
+        if (chip.closest(INPUT_SLOT) === null) chip.remove()
       }
     }
 
@@ -811,13 +945,17 @@ window.__ModuleLoader__.load({
         section.style.removeProperty('--dws-group-select')
       }
       for (const item of document.querySelectorAll('[data-dws-menu-item]')) unpaint(item, 'data-dws-menu-item')
+      for (const item of document.querySelectorAll('[data-dws-menu-id]')) dropAttr(item, 'data-dws-menu-id')
       for (const button of document.querySelectorAll('[data-dws-pick]')) unpaint(button, 'data-dws-pick')
+      for (const button of document.querySelectorAll('[data-dws-pick-title]')) dropAttr(button, 'data-dws-pick-title')
       for (const chip of document.querySelectorAll('[data-dws-turn-chip]')) chip.remove()
+      for (const chip of document.querySelectorAll('[data-dws-input-chip]')) chip.remove()
     }
 
     const en = {
       title: 'Project icon & color',
       menu: 'Icon & color',
+      jump: 'Show in the sidebar',
       icon: 'Icon',
       color: 'Color',
       iconOption: 'Icon option',
@@ -840,6 +978,7 @@ window.__ModuleLoader__.load({
     const zh = {
       title: '项目图标与颜色',
       menu: '图标与颜色',
+      jump: '在左侧定位该项目',
       icon: '图标',
       color: '颜色',
       iconOption: '图标选项',
@@ -863,6 +1002,7 @@ window.__ModuleLoader__.load({
     const ja = {
       title: 'プロジェクトのアイコンと色',
       menu: 'アイコンと色',
+      jump: 'サイドバーでこの位置に移動',
       icon: 'アイコン',
       color: '色',
       iconOption: 'アイコンの選択肢',
@@ -873,6 +1013,7 @@ window.__ModuleLoader__.load({
     const es = {
       title: 'Icono y color del proyecto',
       menu: 'Icono y color',
+      jump: 'Ver en la barra lateral',
       icon: 'Icono',
       color: 'Color',
       iconOption: 'Opción de icono',
@@ -883,6 +1024,7 @@ window.__ModuleLoader__.load({
     const fr = {
       title: 'Icône et couleur du projet',
       menu: 'Icône et couleur',
+      jump: 'Afficher dans la barre latérale',
       icon: 'Icône',
       color: 'Couleur',
       iconOption: 'Choix d’icône',
@@ -893,6 +1035,7 @@ window.__ModuleLoader__.load({
     const de = {
       title: 'Projektsymbol und Farbe',
       menu: 'Symbol und Farbe',
+      jump: 'In der Seitenleiste zeigen',
       icon: 'Symbol',
       color: 'Farbe',
       iconOption: 'Symboloption',
@@ -903,6 +1046,7 @@ window.__ModuleLoader__.load({
     const ru = {
       title: 'Значок и цвет проекта',
       menu: 'Значок и цвет',
+      jump: 'Показать в боковой панели',
       icon: 'Значок',
       color: 'Цвет',
       iconOption: 'Вариант значка',
@@ -913,6 +1057,7 @@ window.__ModuleLoader__.load({
     const pt = {
       title: 'Ícone e cor do projeto',
       menu: 'Ícone e cor',
+      jump: 'Mostrar na barra lateral',
       icon: 'Ícone',
       color: 'Cor',
       iconOption: 'Opção de ícone',
@@ -953,6 +1098,25 @@ window.__ModuleLoader__.load({
         const observer = attachObserver()
         const onClick = (event) => {
           if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+          if (typeof event.target.closest === 'function') {
+            const picked = event.target.closest('[data-dws-menu-item]')
+            if (picked !== null) {
+              let pickedId = picked.getAttribute('data-dws-menu-id')
+              if (typeof pickedId !== 'string' || pickedId === '') {
+                const label = pickLabelOf(picked)
+                const map = workspaceByTitle()
+                pickedId = label !== null && map.has(label) ? map.get(label) : null
+              }
+              scheduleReveal(pickedId)
+            }
+            const chip = event.target.closest('[data-dws-input-chip]')
+            if (chip !== null) {
+              event.preventDefault()
+              event.stopPropagation()
+              scheduleReveal(chip.getAttribute('data-dws-workspace'), false)
+              return
+            }
+          }
           const node = typeof event.target.closest === 'function' ? event.target.closest('[data-dws-glyph]') : null
           if (node === null) return
           const row = node.parentElement === null ? null : node.parentElement.closest('[data-row-key]')
@@ -965,12 +1129,14 @@ window.__ModuleLoader__.load({
           openDialog({ workspaceId, displayTitle: title === null ? undefined : title.textContent })
         }
         document.addEventListener('click', onClick, true)
+        window.addEventListener('resize', scheduleSync)
         scheduleSync()
         const offTheme = ctx.on('theme/change', () => {
           scheduleSync()
         })
         return () => {
           document.removeEventListener('click', onClick, true)
+          window.removeEventListener('resize', scheduleSync)
           observer.disconnect()
           offTheme()
           teardownDom()

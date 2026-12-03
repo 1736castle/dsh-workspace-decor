@@ -9,6 +9,7 @@ window.__ModuleLoader__.load({
     const NS = 'workspace-decor'
     const STORAGE_KEY = 'dsh-workspace-decor.v1'
     const ROW_PREFIX = 'workspace:'
+    const SIDEBAR_SCOPE = '[class*="_sidebar"]'
     const ICONS = [
       '📁', '🧩', '🛠️', '🧪', '🎨', '📝', '📊', '🚀', '🔧', '🧠', '🕹️', '🏗️',
       '🌐', '📦', '💡', '🔬', '🎬', '🎧', '🗂️', '🏠', '⚙️', '📚', '✨', '🧭',
@@ -131,7 +132,8 @@ window.__ModuleLoader__.load({
       '.dws-menuDot{width:7px;height:7px;border-radius:50%;flex:0 0 auto;margin-right:1px;',
       'background:var(--dws-accent,#4C8DFF);box-shadow:0 0 0 1.5px var(--dws-accent-soft,rgba(76,141,255,.18));}',
       '[data-dws-menu-item]{position:relative;}',
-      '[data-dws-menu-item]{background-image:linear-gradient(var(--dws-accent-soft,transparent),var(--dws-accent-soft,transparent));}',
+      '[data-dws-menu-item]{background-image:linear-gradient(var(--dws-accent-bg,var(--dws-accent-soft,transparent)),var(--dws-accent-bg,var(--dws-accent-soft,transparent)));',
+      'box-shadow:inset 3px 0 0 0 var(--dws-accent,transparent);}',
       '[data-dws-pick="1"]{background:var(--dws-accent-soft,rgba(76,141,255,.14))!important;',
       'border-color:var(--dws-accent-line,rgba(76,141,255,.42))!important;}',
       /* in-conversation project chip: the same colour, inside the chat window -- */
@@ -150,6 +152,59 @@ window.__ModuleLoader__.load({
       '.dws-inputChipCompact .dws-chipLabel{display:none;}',
       '.dws-inputChipCompact{max-width:none;padding:0 7px;height:24px;}',
       '@media (max-width:1180px){.dws-inputChip .dws-chipLabel{max-width:64px;}}',
+      /* the project switcher: the composer chip opens the list of every project */
+      '.dws-switcher{position:fixed;z-index:1500;min-width:190px;max-width:280px;padding:6px;',
+      'border-radius:12px;border:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.24));',
+      /* the wallpaper themes give the page a transparent page background, so a
+       * popover painted with --dsw-alias-bg-base would let the copy behind it
+       * show through: paint our own frosted surface instead. */
+      'background:var(--dws-surface,rgba(48,49,54,.72));backdrop-filter:var(--dws-veil,blur(40px) saturate(1.5));',
+      'color:var(--dsw-alias-label-primary,#e6e6e6);',
+      'font-size:12px;box-shadow:0 14px 34px rgba(0,0,0,.34);',
+      '-webkit-app-region:no-drag;}',
+      '.dws-switcherHead{padding:4px 8px 6px;font-size:11px;opacity:.62;}',
+      '.dws-switcherList{display:flex;flex-direction:column;gap:2px;',
+      'max-height:min(52vh,320px);overflow-y:auto;',
+      /* The host scrollbar would otherwise punch the platform chrome through this
+       * frosted card: draw a hairline thumb instead. */
+      'scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.22) transparent;}',
+      '.dws-switcherList::-webkit-scrollbar{width:6px;}',
+      '.dws-switcherList::-webkit-scrollbar-thumb{background:rgba(255,255,255,.22);border-radius:6px;}',
+      '.dws-switcherList::-webkit-scrollbar-track{background:transparent;}',
+      /* Every entry carries its project colour as a filled row, not only as a
+       * 7px dot: the whole row is readable from colour alone. Hover brightens the
+       * same tint instead of replacing it with a neutral grey. */
+      '.dws-switcherItem{display:flex;align-items:center;gap:8px;width:100%;min-width:0;',
+      'padding:6px 8px;border:0;border-radius:8px;color:inherit;',
+      'background:var(--dws-item-bg,transparent);',
+      'box-shadow:inset 3px 0 0 0 var(--dws-accent,transparent);',
+      'font:inherit;font-size:12px;line-height:1.3;text-align:left;cursor:pointer;',
+      'user-select:none;-webkit-app-region:no-drag;transition:filter .15s ease;}',
+      '.dws-switcherItem:hover{filter:brightness(1.16);}',
+      '.dws-switcherItem:focus-visible{outline:2px solid var(--dws-accent-line,rgba(76,141,255,.5));',
+      'outline-offset:1px;}',
+      '.dws-switcherItem[aria-current="true"]{background:var(--dws-item-bg-strong,var(--dws-accent-soft,rgba(76,141,255,.16)));',
+      'box-shadow:inset 3px 0 0 0 var(--dws-accent,transparent),inset 0 0 0 1px var(--dws-accent-line,transparent);}',
+      /* Picking next to the row: the row opens the latest conversation, the ＋
+       * button next to it starts a new one in the same project. */
+      '.dws-switcherRow{display:flex;align-items:stretch;gap:4px;}',
+      '.dws-switcherRow > .dws-switcherItem{flex:1 1 auto;width:auto;}',
+      '.dws-switcherNew{flex:0 0 auto;width:28px;display:flex;align-items:center;justify-content:center;',
+      'padding:0;border:1px solid transparent;border-radius:8px;cursor:pointer;font:inherit;font-size:14px;',
+      'line-height:1;color:var(--dws-accent,currentColor);background:var(--dws-item-bg,transparent);',
+      'user-select:none;-webkit-app-region:no-drag;transition:filter .15s ease,background .15s ease;}',
+      '.dws-switcherNew:hover{filter:brightness(1.25);',
+      'background:var(--dws-item-bg-strong,var(--dws-accent-soft,rgba(76,141,255,.16)));}',
+      '.dws-switcherNew:focus-visible{outline:2px solid var(--dws-accent-line,rgba(76,141,255,.5));',
+      'outline-offset:1px;}',
+      '.dws-switcherGlyph{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;',
+      'width:20px;height:20px;border-radius:6px;font-size:11px;line-height:1;',
+      'color:var(--dws-accent,currentColor);background:var(--dws-accent-soft,rgba(128,128,128,.12));}',
+      '.dws-switcherName{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;',
+      'white-space:nowrap;}',
+      '.dws-switcherMark{flex:0 0 auto;font-size:11px;color:var(--dws-accent,currentColor);}',
+      '.dws-switcherHint{margin-top:4px;padding:5px 8px 3px;font-size:11px;line-height:1.35;',
+      'opacity:.5;border-top:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.2));}',
       /* project blocks: the block holding a project row and its sessions ------- */
       '[data-dws-group]{border-radius:10px;background:var(--dws-group-tint,transparent);',
       'transition:background .22s ease;}',
@@ -315,6 +370,13 @@ window.__ModuleLoader__.load({
       const b = parseInt(color.slice(5, 7), 16)
       return 'rgba(' + r + ',' + g + ',' + b + ',.16)'
     }
+    /* A picker row is read as a block of colour, so its fill sits well above the
+     * 16% soft used for thin chips and rings; the active row is one step stronger. */
+    function itemTintOf(color, active) {
+      if (typeof color !== 'string' || !color.startsWith('#') || color.length !== 7) return 'transparent'
+      const weight = isDarkTheme() ? (active ? 32 : 22) : (active ? 26 : 16)
+      return 'color-mix(in srgb, ' + color + ' ' + weight + '%, transparent)'
+    }
 
     let syncFrame = 0
     function scheduleSync() {
@@ -324,9 +386,9 @@ window.__ModuleLoader__.load({
         sync()
       })
     }
-    function workspaceRows() {
+    function collectWorkspaceRows() {
       const found = new Set()
-      const scopes = document.querySelectorAll('[class*="_sidebar"]')
+      const scopes = document.querySelectorAll(SIDEBAR_SCOPE)
       for (const scope of scopes) {
         for (const row of scope.querySelectorAll('[data-row-key]')) {
           if (rowWorkspaceId(row) !== null) found.add(row)
@@ -339,18 +401,60 @@ window.__ModuleLoader__.load({
       }
       return Array.from(found)
     }
-    function sync() {
-      const rows = workspaceRows()
+    /* The sidebar is walked at most once per pass: the row decoration, the project
+     * blocks, the picker, the chips, the diagnostics and the switcher all read one
+     * snapshot instead of rescanning the tree (or scanning it once per row). */
+    function workspaceIndex() {
+      const rows = collectWorkspaceRows()
+      const byId = new Map()
+      const byTitle = new Map()
       for (const row of rows) {
         const workspaceId = rowWorkspaceId(row)
         if (workspaceId === null) continue
-        applyRow(row, folderSpan(row), workspaceId, effectiveEntry(workspaceId))
+        const title = titleOfRow(row)
+        if (!byId.has(workspaceId)) byId.set(workspaceId, { row, title })
+        if (title !== null && !byTitle.has(title)) byTitle.set(title, workspaceId)
       }
-      syncGroups()
-      syncPicker()
-      syncTurnChip()
-      syncInputChip()
-      writeDiagnostics()
+      return { rows, byId, byTitle }
+    }
+    let workspaceIndexCache = null
+    function withWorkspaceIndex(fn) {
+      if (workspaceIndexCache !== null) return fn(workspaceIndexCache)
+      const cache = workspaceIndex()
+      workspaceIndexCache = cache
+      try {
+        return fn(cache)
+      } finally {
+        workspaceIndexCache = null
+      }
+    }
+    function currentIndex() {
+      return workspaceIndexCache !== null ? workspaceIndexCache : workspaceIndex()
+    }
+    function workspaceRows() {
+      return currentIndex().rows
+    }
+    function sync() {
+      /* One sidebar scan per pass: the row decoration, groups, picker, chips and
+       * diagnostics all read the same snapshot instead of re-querying the DOM. */
+      withWorkspaceIndex(() => {
+        /* The menu hangs off the chip; once the session moves, the chip follows or
+         * disappears, and a menu anchored to a dead chip has to go with it. */
+        if (switcher !== null && (!switcher.chip.isConnected
+          || switcher.chip.getAttribute('data-dws-workspace') !== activeWorkspaceId())) {
+          closeSwitcher(false)
+        }
+        for (const row of workspaceRows()) {
+          const workspaceId = rowWorkspaceId(row)
+          if (workspaceId === null) continue
+          applyRow(row, folderSpan(row), workspaceId, effectiveEntry(workspaceId))
+        }
+        syncGroups()
+        syncPicker()
+        syncTurnChip()
+        syncInputChip()
+        writeDiagnostics()
+      })
     }
     let lastDiagnostics = ''
     function writeDiagnostics() {
@@ -462,28 +566,15 @@ window.__ModuleLoader__.load({
       return typeof text === 'string' && text.trim() !== '' ? text.trim() : null
     }
     function titleOfWorkspace(workspaceId) {
-      for (const row of workspaceRows()) {
-        if (rowWorkspaceId(row) !== workspaceId) continue
-        const title = titleOfRow(row)
-        if (title !== null) return title
-      }
-      return null
+      const hit = currentIndex().byId.get(workspaceId)
+      return hit === undefined ? null : hit.title
     }
     function workspaceByTitle() {
-      const map = new Map()
-      for (const row of workspaceRows()) {
-        const workspaceId = rowWorkspaceId(row)
-        if (workspaceId === null) continue
-        const title = titleOfRow(row)
-        if (title !== null && !map.has(title)) map.set(title, workspaceId)
-      }
-      return map
+      return currentIndex().byTitle
     }
     function workspaceRowById(workspaceId) {
-      for (const row of workspaceRows()) {
-        if (rowWorkspaceId(row) === workspaceId) return row
-      }
-      return null
+      const hit = currentIndex().byId.get(workspaceId)
+      return hit === undefined ? null : hit.row
     }
     /* The sidebar keeps its list inside one scroll area; a pick inside the project
      * picker has to leave the list on the picked project, not somewhere above it. */
@@ -505,34 +596,67 @@ window.__ModuleLoader__.load({
       }
       return null
     }
-    function revealWorkspace(workspaceId) {
+    function revealPlan(workspaceId) {
       const row = workspaceRowById(workspaceId)
-      if (row === null) return false
+      if (row === null) return null
       const section = sectionOfRow(row)
       const box = scrollBoxOf(section)
-      if (box === null) {
-        section.scrollIntoView({ block: 'center', behavior: 'smooth' })
-        return true
-      }
+      if (box === null) return { section, box: null, target: null }
       const boxRect = box.getBoundingClientRect()
       const rect = section.getBoundingClientRect()
       const offset = rect.top - boxRect.top + box.scrollTop
       const margin = Math.max(0, (box.clientHeight - Math.min(rect.height, box.clientHeight)) / 2)
       const target = Math.min(box.scrollHeight - box.clientHeight, Math.max(0, offset - margin))
-      if (Math.abs(box.scrollTop - target) < 2) return true
-      if (typeof box.scrollTo === 'function') box.scrollTo({ top: target, behavior: 'smooth' })
-      else box.scrollTop = target
-      return true
+      return { section, box, target }
     }
+    /* 'missing' | 'aligned' | 'moved'. A dry run (apply=false) only reports the
+     * distance, so the settle watcher can tell whether the list stopped moving. */
+    function revealWorkspace(workspaceId, apply) {
+      const plan = revealPlan(workspaceId)
+      if (plan === null) return 'missing'
+      if (plan.box === null) {
+        if (apply) plan.section.scrollIntoView({ block: 'center', behavior: 'smooth' })
+        return 'moved'
+      }
+      if (Math.abs(plan.box.scrollTop - plan.target) < 2) return 'aligned'
+      if (!apply) return 'moved'
+      if (typeof plan.box.scrollTo === 'function') plan.box.scrollTo({ top: plan.target, behavior: 'smooth' })
+      else plan.box.scrollTop = plan.target
+      return 'moved'
+    }
+    /* Jump once, then follow the list only until it stops moving: the old fixed
+     * 320/700/1200 ms passes kept scrolling smooth for a second after the layout
+     * had already settled. */
     function scheduleReveal(workspaceId, settle) {
       if (typeof workspaceId !== 'string' || workspaceId === '') return
       let tries = 0
-      const step = () => {
-        tries += 1
-        if (!revealWorkspace(workspaceId) && tries < 10) window.setTimeout(step, 90)
+      const jump = () => {
+        if (revealWorkspace(workspaceId, true) === 'missing' && tries < 10) {
+          tries += 1
+          window.setTimeout(jump, 90)
+        }
       }
-      window.setTimeout(step, 40)
-      if (settle !== false) window.setTimeout(() => revealWorkspace(workspaceId), 320)
+      window.setTimeout(jump, 40)
+      if (settle === false) return
+      let passes = 0
+      let steady = 0
+      const check = () => {
+        passes += 1
+        const state = revealWorkspace(workspaceId, false)
+        if (state === 'missing') {
+          if (passes < 10) window.setTimeout(check, 120)
+          return
+        }
+        if (state === 'moved') {
+          steady = 0
+          revealWorkspace(workspaceId, true)
+        } else {
+          steady += 1
+        }
+        if (steady >= 2 || passes >= 8) return
+        window.setTimeout(check, 160)
+      }
+      window.setTimeout(check, 260)
     }
     function pickLabelOf(item) {
       const label = item.querySelector('[class*="_itemLabel"]')
@@ -559,12 +683,14 @@ window.__ModuleLoader__.load({
       setVar(node, '--dws-accent', entry.color)
       setVar(node, '--dws-accent-soft', colorToSoft(entry.color))
       setVar(node, '--dws-accent-line', lineOf(entry.color, false))
+      setVar(node, '--dws-accent-bg', itemTintOf(entry.color, false))
     }
     function unpaint(node, prefix) {
       dropAttr(node, prefix)
       node.style.removeProperty('--dws-accent')
       node.style.removeProperty('--dws-accent-soft')
       node.style.removeProperty('--dws-accent-line')
+      node.style.removeProperty('--dws-accent-bg')
       dropDot(node)
     }
     function syncPicker() {
@@ -665,6 +791,46 @@ window.__ModuleLoader__.load({
     /* The composer toolbar has one empty seat between the mode chips and the model
      * selector; the active project sits there with the same colour and glyph. */
     const INPUT_SLOT = '[data-slot="conversation.input.left"]'
+    const COMPACT_WIDTH = 470
+    const composerWidths = new WeakMap()
+    let composerObserver = null
+    let composerWidthsDirty = true
+    function ensureComposerObserver() {
+      if (composerObserver !== null || typeof window.ResizeObserver !== 'function') return
+      composerObserver = new window.ResizeObserver((entries) => {
+        for (const entry of entries) {
+          const card = entry.target
+          const width = entry.contentRect === undefined ? 0 : entry.contentRect.width
+          composerWidths.set(card, width)
+          const box = card.querySelector(INPUT_SLOT)
+          const chip = box === null ? null : box.querySelector('[data-dws-input-chip]')
+          if (chip !== null) chip.classList.toggle('dws-inputChipCompact', width > 0 && width < COMPACT_WIDTH)
+        }
+      })
+    }
+    const observedComposerCards = new WeakSet()
+    /* Narrowness comes from the observer, never from a layout read inside a
+     * decoration pass: clientWidth there forces a synchronous layout, which used to
+     * dominate the whole pass during a session switch. */
+    function composerCompactOf(box) {
+      const card = box.closest('[data-composer-card]')
+      if (card === null) return false
+      ensureComposerObserver()
+      if (composerObserver !== null) {
+        if (!observedComposerCards.has(card)) {
+          observedComposerCards.add(card)
+          composerObserver.observe(card)
+        }
+        const width = composerWidths.get(card)
+        return width !== undefined && width > 0 && width < COMPACT_WIDTH
+      }
+      if (composerWidthsDirty) {
+        composerWidthsDirty = false
+        composerWidths.set(card, card.clientWidth)
+      }
+      const width = composerWidths.get(card)
+      return width !== undefined && width > 0 && width < COMPACT_WIDTH
+    }
     function inputChip(box, workspaceId) {
       let chip = box.querySelector('[data-dws-input-chip]')
       if (chip === null) {
@@ -676,8 +842,7 @@ window.__ModuleLoader__.load({
       }
       /* The toolbar wraps onto a second line when the conversation pane is narrow;
        * the chip keeps its colour there and drops the title instead. */
-      const card = box.closest('[data-composer-card]')
-      const compact = card !== null && card.clientWidth > 0 && card.clientWidth < 470
+      const compact = composerCompactOf(box)
       if (chip.classList.contains('dws-inputChipCompact') !== compact) {
         chip.classList.toggle('dws-inputChipCompact', compact)
       }
@@ -702,8 +867,10 @@ window.__ModuleLoader__.load({
       setVar(chip, '--dws-accent', entry.color)
       setVar(chip, '--dws-accent-soft', colorToSoft(entry.color))
       setVar(chip, '--dws-accent-line', lineOf(entry.color, false))
-      chip.setAttribute('title', title)
-      chip.setAttribute('aria-label', translate('jump') + ' · ' + title)
+      chip.setAttribute('title', translate('switchMenu') + ' · ' + title)
+      chip.setAttribute('aria-label', translate('switchMenu') + ' · ' + title)
+      chip.setAttribute('aria-haspopup', 'menu')
+      if (!chip.hasAttribute('aria-expanded')) chip.setAttribute('aria-expanded', 'false')
       return chip
     }
     function syncInputChip() {
@@ -720,6 +887,213 @@ window.__ModuleLoader__.load({
       for (const chip of document.querySelectorAll('[data-dws-input-chip]')) {
         if (chip.closest(INPUT_SLOT) === null) chip.remove()
       }
+    }
+
+    /* ------------------------------------------------------- project switcher */
+    /* A conversation keeps the project it was created in, and DSH offers no seat
+     * for another project inside an open one; the composer chip therefore becomes
+     * the switcher. Picking a project presses that project's own "new chat" button
+     * in the sidebar, i.e. exactly the startSession() path DSH itself uses. */
+    let switcher = null
+    function switcherItem(workspaceId, active) {
+      const entry = effectiveEntry(workspaceId)
+      const title = titleOfWorkspace(workspaceId) || workspaceId
+      const item = document.createElement('button')
+      item.type = 'button'
+      item.className = 'dws-switcherItem'
+      item.setAttribute('role', 'menuitem')
+      item.setAttribute('data-dws-switch-id', workspaceId)
+      item.setAttribute('aria-current', active ? 'true' : 'false')
+      item.setAttribute('title', active ? translate('switchCurrent') + ' · ' + title : title)
+      const glyph = document.createElement('span')
+      glyph.className = 'dws-switcherGlyph'
+      glyph.setAttribute('aria-hidden', 'true')
+      glyph.textContent = entry.icon !== null ? entry.icon : '●'
+      const name = document.createElement('span')
+      name.className = 'dws-switcherName'
+      name.textContent = title
+      const mark = document.createElement('span')
+      mark.className = 'dws-switcherMark'
+      mark.setAttribute('aria-hidden', 'true')
+      mark.textContent = active ? '✓' : ''
+      item.appendChild(glyph)
+      item.appendChild(name)
+      item.appendChild(mark)
+      setVar(item, '--dws-accent', entry.color)
+      setVar(item, '--dws-accent-soft', colorToSoft(entry.color))
+      setVar(item, '--dws-accent-line', lineOf(entry.color, false))
+      setVar(item, '--dws-item-bg', itemTintOf(entry.color, false))
+      setVar(item, '--dws-item-bg-strong', itemTintOf(entry.color, true))
+      /* The row and its ＋ sit side by side so pressing ＋ cannot be mistaken for
+       * opening the conversation: the row goes to the latest one, ＋ starts a new
+       * session in that same project. */
+      const wrap = document.createElement('div')
+      wrap.className = 'dws-switcherRow'
+      wrap.setAttribute('data-dws-switch-row', workspaceId)
+      wrap.appendChild(item)
+      const add = document.createElement('button')
+      add.type = 'button'
+      add.className = 'dws-switcherNew'
+      add.setAttribute('data-dws-switch-new', workspaceId)
+      add.setAttribute('aria-label', translate('newSession') + ' · ' + title)
+      add.setAttribute('title', translate('newSession') + ' · ' + title)
+      add.textContent = '＋'
+      setVar(add, '--dws-accent', entry.color)
+      setVar(add, '--dws-accent-soft', colorToSoft(entry.color))
+      setVar(add, '--dws-accent-line', lineOf(entry.color, false))
+      setVar(add, '--dws-item-bg', itemTintOf(entry.color, false))
+      setVar(add, '--dws-item-bg-strong', itemTintOf(entry.color, true))
+      wrap.appendChild(add)
+      return wrap
+    }
+    /* The composer sits at the bottom edge, so the list opens upwards unless the
+     * chip has no room above it. */
+    function positionSwitcher() {
+      if (switcher === null) return
+      const chip = switcher.chip
+      const root = switcher.root
+      if (!chip.isConnected) return
+      const anchor = chip.getBoundingClientRect()
+      const box = root.getBoundingClientRect()
+      const gap = 6
+      let left = anchor.left
+      if (left + box.width > window.innerWidth - 8) left = window.innerWidth - box.width - 8
+      if (left < 8) left = 8
+      let top = anchor.top - box.height - gap
+      if (top + box.height > window.innerHeight - 8 || top < 8) {
+        const below = anchor.bottom + gap
+        top = below + box.height > window.innerHeight - 8 ? Math.max(8, anchor.top - box.height - gap) : below
+      }
+      root.style.left = Math.round(left) + 'px'
+      root.style.top = Math.round(top) + 'px'
+    }
+    function openSwitcher(chip) {
+      /* Titles are looked up per project while the list is built; reuse one scan. */
+      const stash = workspaceIndexCache
+      workspaceIndexCache = workspaceIndex()
+      try {
+      closeSwitcher(false)
+      const activeId = chip.getAttribute('data-dws-workspace')
+      const root = document.createElement('div')
+      root.className = 'dws-switcher'
+      root.setAttribute('data-dws-switcher', '1')
+      root.setAttribute('role', 'menu')
+      root.setAttribute('aria-label', translate('switchMenu'))
+      /* Match the theme's own glass material, which is not exposed as a token. */
+      const dark = isDarkTheme()
+      root.style.setProperty('--dws-surface', dark ? 'rgba(48,49,54,.86)' : 'rgba(250,250,252,.9)')
+      root.style.setProperty('--dws-hover', dark ? 'rgba(255,255,255,.08)' : 'rgba(17,24,39,.07)')
+      const head = document.createElement('div')
+      head.className = 'dws-switcherHead'
+      head.textContent = translate('switchMenu')
+      root.appendChild(head)
+      const list = document.createElement('div')
+      list.className = 'dws-switcherList'
+      const seen = new Set()
+      let current = null
+      for (const row of workspaceRows()) {
+        const workspaceId = rowWorkspaceId(row)
+        if (workspaceId === null || seen.has(workspaceId)) continue
+        seen.add(workspaceId)
+        const wrap = switcherItem(workspaceId, workspaceId === activeId)
+        const button = wrap.querySelector('[data-dws-switch-id]')
+        if (workspaceId === activeId) current = button
+        list.appendChild(wrap)
+      }
+      if (list.childElementCount === 0) {
+        /* No sidebar row to read from: keep the old jump instead of an empty list. */
+        if (typeof activeId === 'string' && activeId !== '') scheduleReveal(activeId, false)
+        return
+      }
+      root.appendChild(list)
+      const hint = document.createElement('div')
+      hint.className = 'dws-switcherHint'
+      hint.textContent = translate('switchHint')
+      root.appendChild(hint)
+      document.body.appendChild(root)
+      switcher = { root, chip }
+      chip.setAttribute('aria-expanded', 'true')
+      positionSwitcher()
+      const focus = current !== null ? current : list.querySelector('[data-dws-switch-id]')
+      if (focus !== null && typeof focus.focus === 'function') {
+        try { focus.focus() } catch (error) { /* readonly */ }
+      }
+      } finally {
+        workspaceIndexCache = stash
+      }
+    }
+    function closeSwitcher(focusBack) {
+      if (switcher === null) return
+      const root = switcher.root
+      const chip = switcher.chip
+      switcher = null
+      root.remove()
+      if (chip !== null && typeof chip.setAttribute === 'function') chip.setAttribute('aria-expanded', 'false')
+      if (focusBack === true && chip !== null && chip.isConnected && typeof chip.focus === 'function') {
+        try { chip.focus() } catch (error) { /* gone */ }
+      }
+    }
+    /* The row button is the only supported way to open a conversation in another
+     * project from here; its icon name is the stable part, the label is localised. */
+    function newChatButtonOf(row) {
+      for (const button of row.querySelectorAll('button')) {
+        if (button.querySelector('svg[data-icon^="dsw-icon-new-chat"]') !== null) return button
+      }
+      return null
+    }
+    /* Picking a project should land the user *in* that project, not on an empty
+     * page: enter its most recent conversation, which is the first session row
+     * of the block the sidebar keeps for that project. */
+    function latestSessionRowOf(workspaceId) {
+      const row = workspaceRowById(workspaceId)
+      const group = row === null ? null : row.closest('[data-dws-group]')
+      if (group === null) return null
+      /* Only the project's own sessions: a nested project block below it also
+       * holds session rows, and entering one of those would land in the wrong
+       * project. */
+      for (const node of group.querySelectorAll('[data-row-key]')) {
+        if (node.closest('[data-dws-group]') !== group) continue
+        if (node.getAttribute('data-row-key').indexOf('session:') === 0) return node
+      }
+      return null
+    }
+    function switchToWorkspace(workspaceId) {
+      if (typeof workspaceId !== 'string' || workspaceId === '') return false
+      const row = workspaceRowById(workspaceId)
+      const button = row === null ? null : newChatButtonOf(row)
+      if (button === null) return false
+      button.click()
+      return true
+    }
+    function pickWorkspace(workspaceId) {
+      if (typeof workspaceId !== 'string' || workspaceId === '') return
+      if (workspaceId === activeWorkspaceId()) {
+        scheduleReveal(workspaceId, false)
+        return
+      }
+      const session = latestSessionRowOf(workspaceId)
+      if (session !== null) {
+        session.click()
+        scheduleReveal(workspaceId)
+        return
+      }
+      /* A project without any conversation yet: open one, the way the project
+       * row's own + button does. */
+      if (switchToWorkspace(workspaceId)) {
+        scheduleReveal(workspaceId)
+        return
+      }
+      scheduleReveal(workspaceId, false)
+    }
+    /* The row and its + button mean different things: the row lands on the most
+     * recent conversation, the button always opens a fresh one. */
+    function startNewSessionIn(workspaceId) {
+      if (typeof workspaceId !== 'string' || workspaceId === '') return
+      if (switchToWorkspace(workspaceId)) {
+        scheduleReveal(workspaceId)
+        return
+      }
+      scheduleReveal(workspaceId, false)
     }
 
     /* ------------------------------------------------------------- dialog UI */
@@ -909,8 +1283,59 @@ window.__ModuleLoader__.load({
       return style
     }
 
+    /* A live pass only has to follow the sidebar, the composer, an open menu and
+     * the chat's flow frames; everything else in the page mutates far more often
+     * (spinner styles alone used to wake a full pass on every frame). */
+    function inLiveScope(el) {
+      return el.closest(SIDEBAR_SCOPE) !== null
+        || el.closest(INPUT_SLOT) !== null
+        || el.closest('[data-composer-card]') !== null
+        || el.closest('[role="menu"]') !== null
+    }
+    function isOwnDecoration(el) {
+      return el.closest('.dws-switcher, .dws-root') !== null
+        || el.hasAttribute('data-dws-turn-chip')
+        || el.hasAttribute('data-dws-input-chip')
+        || el.hasAttribute('data-dws-menu-item')
+        || el.hasAttribute('data-dws-pick')
+    }
+    function addedNodeMatters(node) {
+      if (node === null || node.nodeType !== 1) return false
+      if (node.matches('[role="menu"]') || node.matches('[data-chat-flow]')) return true
+      const first = node.firstElementChild
+      return first !== null && first.matches('[role="menu"]')
+    }
+    function relevantRecord(record) {
+      const target = record.target
+      const el = target.nodeType === 1 ? target : target.parentElement
+      if (el === null) return false
+      if (record.type === 'attributes') {
+        const name = record.attributeName
+        /* A decoration pass writes custom properties itself; those and any other
+         * animated style are not signals. */
+        if (name === 'style') return false
+        if (name === 'class' && isOwnDecoration(el)) return false
+        return inLiveScope(el)
+      }
+      if (record.type !== 'childList' || isOwnDecoration(el)) return false
+      if (inLiveScope(el)) return true
+      for (let index = 0; index < record.addedNodes.length; index += 1) {
+        if (addedNodeMatters(record.addedNodes[index])) return true
+      }
+      return false
+    }
+
     function attachObserver() {
-      const observer = new window.MutationObserver(() => scheduleSync())
+      const observer = new window.MutationObserver((records) => {
+        /* One relevant record is enough to schedule a pass; irrelevant traffic
+         * (the host animates a style attribute on every frame) never wakes sync. */
+        for (let index = 0; index < records.length; index += 1) {
+          if (relevantRecord(records[index])) {
+            scheduleSync()
+            return
+          }
+        }
+      })
       observer.observe(document.body, {
         childList: true,
         subtree: true,
@@ -921,6 +1346,7 @@ window.__ModuleLoader__.load({
     }
 
     function teardownDom() {
+      closeSwitcher(false)
       if (syncFrame !== 0) {
         window.cancelAnimationFrame(syncFrame)
         syncFrame = 0
@@ -955,6 +1381,10 @@ window.__ModuleLoader__.load({
     const en = {
       title: 'Project icon & color',
       menu: 'Icon & color',
+      switchMenu: 'Projects',
+      switchCurrent: 'Current project',
+      switchHint: 'Click a project to open its most recent conversation; click + to start a new one.',
+      newSession: 'New conversation',
       jump: 'Show in the sidebar',
       icon: 'Icon',
       color: 'Color',
@@ -978,6 +1408,10 @@ window.__ModuleLoader__.load({
     const zh = {
       title: '项目图标与颜色',
       menu: '图标与颜色',
+      switchMenu: '切换项目组',
+      switchCurrent: '当前项目',
+      switchHint: '点项目进入它的最新会话；点 ＋ 新建会话',
+      newSession: '新建会话',
       jump: '在左侧定位该项目',
       icon: '图标',
       color: '颜色',
@@ -1002,6 +1436,10 @@ window.__ModuleLoader__.load({
     const ja = {
       title: 'プロジェクトのアイコンと色',
       menu: 'アイコンと色',
+      switchMenu: 'プロジェクトを切り替え',
+      switchCurrent: '現在のプロジェクト',
+      switchHint: '行を押すと最新の会話、＋ を押すと新しい会話を開きます',
+      newSession: '新しい会話',
       jump: 'サイドバーでこの位置に移動',
       icon: 'アイコン',
       color: '色',
@@ -1013,6 +1451,10 @@ window.__ModuleLoader__.load({
     const es = {
       title: 'Icono y color del proyecto',
       menu: 'Icono y color',
+      switchMenu: 'Proyectos',
+      switchCurrent: 'Proyecto actual',
+      switchHint: 'Pulsa un proyecto para abrir su conversación más reciente; pulsa + para una nueva.',
+      newSession: 'Nueva conversación',
       jump: 'Ver en la barra lateral',
       icon: 'Icono',
       color: 'Color',
@@ -1024,6 +1466,10 @@ window.__ModuleLoader__.load({
     const fr = {
       title: 'Icône et couleur du projet',
       menu: 'Icône et couleur',
+      switchMenu: 'Projets',
+      switchCurrent: 'Projet actuel',
+      switchHint: 'Cliquez sur un projet pour ouvrir sa conversation la plus récente, ou sur + pour en créer une.',
+      newSession: 'Nouvelle conversation',
       jump: 'Afficher dans la barre latérale',
       icon: 'Icône',
       color: 'Couleur',
@@ -1035,6 +1481,10 @@ window.__ModuleLoader__.load({
     const de = {
       title: 'Projektsymbol und Farbe',
       menu: 'Symbol und Farbe',
+      switchMenu: 'Projekte',
+      switchCurrent: 'Aktuelles Projekt',
+      switchHint: 'Klicken Sie ein Projekt für die letzte Unterhaltung an, oder + für eine neue.',
+      newSession: 'Neue Unterhaltung',
       jump: 'In der Seitenleiste zeigen',
       icon: 'Symbol',
       color: 'Farbe',
@@ -1046,6 +1496,10 @@ window.__ModuleLoader__.load({
     const ru = {
       title: 'Значок и цвет проекта',
       menu: 'Значок и цвет',
+      switchMenu: 'Проекты',
+      switchCurrent: 'Текущий проект',
+      switchHint: 'Нажмите проект, чтобы открыть последнюю беседу, или + — для новой.',
+      newSession: 'Новый диалог',
       jump: 'Показать в боковой панели',
       icon: 'Значок',
       color: 'Цвет',
@@ -1057,6 +1511,10 @@ window.__ModuleLoader__.load({
     const pt = {
       title: 'Ícone e cor do projeto',
       menu: 'Ícone e cor',
+      switchMenu: 'Projetos',
+      switchCurrent: 'Projeto atual',
+      switchHint: 'Clique num projeto para abrir a conversa mais recente; clique em + para uma nova.',
+      newSession: 'Nova conversa',
       jump: 'Mostrar na barra lateral',
       icon: 'Ícone',
       color: 'Cor',
@@ -1109,12 +1567,34 @@ window.__ModuleLoader__.load({
               }
               scheduleReveal(pickedId)
             }
+            const pickedSwitch = event.target.closest('[data-dws-switch-id]')
+            if (pickedSwitch !== null) {
+              event.preventDefault()
+              event.stopPropagation()
+              const nextId = pickedSwitch.getAttribute('data-dws-switch-id')
+              closeSwitcher(false)
+              pickWorkspace(nextId)
+              return
+            }
+            const pickedNew = event.target.closest('[data-dws-switch-new]')
+            if (pickedNew !== null) {
+              event.preventDefault()
+              event.stopPropagation()
+              const nextId = pickedNew.getAttribute('data-dws-switch-new')
+              closeSwitcher(false)
+              startNewSessionIn(nextId)
+              return
+            }
             const chip = event.target.closest('[data-dws-input-chip]')
             if (chip !== null) {
               event.preventDefault()
               event.stopPropagation()
-              scheduleReveal(chip.getAttribute('data-dws-workspace'), false)
+              if (switcher === null) openSwitcher(chip)
+              else closeSwitcher(true)
               return
+            }
+            if (switcher !== null && event.target.closest('[data-dws-switcher]') === null) {
+              closeSwitcher(false)
             }
           }
           const node = typeof event.target.closest === 'function' ? event.target.closest('[data-dws-glyph]') : null
@@ -1129,14 +1609,62 @@ window.__ModuleLoader__.load({
           openDialog({ workspaceId, displayTitle: title === null ? undefined : title.textContent })
         }
         document.addEventListener('click', onClick, true)
-        window.addEventListener('resize', scheduleSync)
+        const stepSwitcherFocus = (delta) => {
+          const items = Array.prototype.slice.call(switcher.root.querySelectorAll('[data-dws-switch-id]'))
+          if (items.length === 0) return
+          const index = items.indexOf(document.activeElement)
+          const next = index < 0 ? 0 : (index + delta + items.length) % items.length
+          const item = items[next]
+          if (item === undefined) return
+          try { item.focus() } catch (error) { /* readonly */ }
+        }
+        const onKeyDown = (event) => {
+          if (switcher === null) return
+          if (event.key === 'Escape') {
+            event.preventDefault()
+            event.stopPropagation()
+            closeSwitcher(true)
+            return
+          }
+          if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+          event.preventDefault()
+          event.stopPropagation()
+          stepSwitcherFocus(event.key === 'ArrowDown' ? 1 : -1)
+        }
+        /* The popover is anchored to the chip, so a scroll does not move it:
+         * keep it open and re-place it, and only close once the chip itself
+         * has been scrolled away. (Closing on any scroll used to dismiss the
+         * menu the moment the chip's own click scrolled it into view.) */
+        const onDismiss = () => {
+          if (switcher === null) return
+          const chip = switcher.chip
+          const box = chip === null || !chip.isConnected ? null : chip.getBoundingClientRect()
+          if (box === null || box.bottom < 0 || box.top > (window.innerHeight || 0)) {
+            closeSwitcher(false)
+            return
+          }
+          positionSwitcher()
+        }
+        /* Width-keyed fallback for the composer chip: without ResizeObserver the
+         * size is measured once per resize instead of once per decoration pass. */
+        const onResize = () => {
+          composerWidthsDirty = true
+          scheduleSync()
+        }
+        document.addEventListener('keydown', onKeyDown, true)
+        window.addEventListener('scroll', onDismiss, true)
+        window.addEventListener('resize', onDismiss)
+        window.addEventListener('resize', onResize)
         scheduleSync()
         const offTheme = ctx.on('theme/change', () => {
           scheduleSync()
         })
         return () => {
           document.removeEventListener('click', onClick, true)
-          window.removeEventListener('resize', scheduleSync)
+          document.removeEventListener('keydown', onKeyDown, true)
+          window.removeEventListener('scroll', onDismiss, true)
+          window.removeEventListener('resize', onDismiss)
+          window.removeEventListener('resize', onResize)
           observer.disconnect()
           offTheme()
           teardownDom()

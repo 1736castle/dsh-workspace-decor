@@ -1,13 +1,13 @@
 {
   "name": "dsh-workspace-decor",
-  "version": "0.7.2",
+  "version": "0.9.2",
   "type": "module",
   "scripts": {
     "check:client-id": "node scripts/check-client-id.mjs",
     "prepack": "node scripts/check-client-id.mjs",
     "test": "node scripts/check-client-id.mjs"
   },
-  "description": "Workspace icon + colour labels, a per-project tint on each project’s session block in the sidebar, the same colour on every workspace-picker entry, a project chip in the composer toolbar, and an automatic sidebar jump to the project chosen in the workspace picker.",
+  "description": "Workspace icon + colour labels, a per-project tint on each project’s session block in the sidebar, the same colour filling every row of the composer project switcher and of the workspace-picker menu, a project switcher chip in the composer toolbar with a per-row new-conversation button, and an automatic sidebar jump to the project chosen in the workspace picker or the switcher.",
   "license": "MIT",
   "author": "1736castle",
   "keywords": [

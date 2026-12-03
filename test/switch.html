@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>workspace-decor composer switcher harness</title>
+<style>
+  :root {
+    --dsw-radius-md: 6px;
+    --dsh-sidebar-row-padding: 8px;
+    --dsh-sidebar-label-gap: 6px;
+    --dsh-sidebar-paint-inset: 4px;
+    --dsw-alias-label-primary: #0f1115;
+    --dsw-alias-label-secondary: #61666b;
+    --dsw-alias-interactive-bg-hover: rgba(15,17,21,.06);
+    --dsw-specific-sidebar-fill: #fafafa;
+    --dsw-alias-link: #2f6feb;
+    --dsw-alias-state-business-primary: #2f6feb;
+    --dsw-alias-border-l3: rgba(15,17,21,.18);
+    --dsw-alias-bg-base: #ffffff;
+    --dsw-alias-bg-l1: rgba(15,17,21,.05);
+    --dsw-alias-bg-l2: rgba(15,17,21,.09);
+    --dsw-alias-bg-l3: rgba(15,17,21,.14);
+  }
+  html, body { height: 100%; margin: 0; background: #eceff3; color: #0f1115;
+    font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif; }
+  .frame { height: 100vh; display: grid; grid-template-columns: 300px 1fr; }
+  ._sidebar { background: var(--dsw-specific-sidebar-fill); padding: 10px 8px; box-sizing: border-box;
+    display: flex; flex-direction: column; min-height: 0; }
+  .sectionTitle { font-size: 12px; opacity: .55; padding: 6px 8px 8px; }
+  .scrollBox { flex: 1; min-height: 0; overflow-y: auto; }
+  .scrollBox::-webkit-scrollbar { width: 8px; }
+  .scrollBox::-webkit-scrollbar-thumb { background: rgba(15,17,21,.18); border-radius: 8px; }
+  .scrollBox::-webkit-scrollbar-track { background: transparent; }
+  .list { display: flex; flex-direction: column; padding-bottom: 40px; }
+  .xb_groupSection { position: relative; }
+  .xb_groupSection + .xb_groupSection { margin-top: 4px; }
+  .xb_groupSection > * + * { margin-top: 2px; }
+  .xb_projectRow, .xb_sessionRow {
+    display: flex; align-items: center; gap: 6px; border-radius: var(--dsw-radius-md);
+    box-sizing: border-box; padding: 0 8px; height: 32px; cursor: pointer;
+    border-inline: var(--dsh-sidebar-paint-inset) solid transparent; background-clip: padding-box;
+  }
+  .xb_projectRow:hover, .xb_sessionRow:hover, .xb_sessionRow.selected { background-color: var(--dsw-alias-interactive-bg-hover); }
+  .xb_slot { flex: none; width: 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; }
+  .xb_chevron { color: rgba(15,17,21,.45); width: 14px; }
+  .xb_folder { color: #61666b; }
+  .xb_folderActive { color: var(--dsw-alias-state-business-primary); }
+  .xb_folder svg, .xb_chevron svg { width: 16px; height: 16px; }
+  .xb_title { flex: 1; min-width: 0; font-size: 13px; font-weight: 500;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .xb_sessionRow .xb_title { font-weight: 400; }
+  .xb_time { font-size: 11px; color: rgba(15,17,21,.45); flex: none; }
+  .xb_new {
+    flex: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: transparent; color: rgba(15,17,21,.55); cursor: pointer;
+  }
+  .xb_new:hover { background: var(--dsw-alias-bg-l2); color: #0f1115; }
+  .xb_new svg { width: 13px; height: 13px; }
+  .center { display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start;
+    padding: 24px 40px 24px 14px; }
+  .convo { width: 430px; margin: auto 0 18px; display: flex; flex-direction: column; gap: 10px; }
+  .bubble { max-width: 82%; padding: 9px 12px; border-radius: 10px; font-size: 13px; line-height: 1.6; }
+  .bubble.user { align-self: flex-end; background: #dfe8f6; color: #14213a; }
+  .bubble.ai { align-self: flex-start; background: #fff; border: 1px solid rgba(15,17,21,.1); color: #1a1f2b; }
+  .stage { font-size: 12px; opacity: .62; padding: 8px 2px; }
+  .composerCard { border: 1px solid rgba(15,17,21,.12); border-radius: 12px; background: #fff;
+    padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .toolbar { display: flex; align-items: center; gap: 6px; min-height: 28px; }
+  .fakeInput { flex: 1; font-size: 13px; color: rgba(15,17,21,.4); }
+  .overlayLayer { position: fixed; inset: 0; z-index: 20; pointer-events: none; }
+  .overlayLayer > * { pointer-events: auto; }
+</style>
+</head>
+<body>
+  <div class="frame">
+    <div class="_sidebar">
+      <div class="sectionTitle">工作区</div>
+      <div class="scrollBox" id="scrollBox">
+        <div class="list" id="list" role="tree"></div>
+      </div>
+    </div>
+    <div class="center">
+      <div class="convo">
+        <div class="bubble user">把侧栏里每个项目的颜色记下来，下次新建会话时直接点项目名。</div>
+        <div class="bubble ai">好的。颜色按项目 id 自动分配，项目行和会话块整块铺色，输入框里的项目标签也用同一个颜色。</div>
+      </div>
+      <div class="stage" id="stage">当前会话：会话 0·0 · 项目 A</div>
+      <div class="composerCard" data-composer-card="1" style="width:470px;">
+        <div class="toolbar">
+          <div data-slot="conversation.input.left"></div>
+          <span class="fakeInput">发消息或创建任务…</span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="overlayLayer" id="overlays"></div>
+
+<script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+<script>
+  /* Row keys must carry a real Workspace id: the plugin only decorates rows whose
+   * data-row-key is a UUID. */
+  function projectId(i) { return '000000' + (0x10 + i).toString(16) + '-0000-4000-8000-000000000000' }
+  window.__projectIds = Array.from({ length: 12 }, (_, i) => projectId(i))
+  window.__newChatCalls = []
+  window.__sessionClicks = []
+  window.__active = { project: projectId(0), session: 's-0-0' }
+
+  const folderSvg = '<svg viewBox="0 0 16 16" fill="none"><path d="M2.5 4.5h4l1 1.5h6v7h-11z" stroke="currentColor" stroke-width="1.2"/></svg>'
+  const chevronSvg = '<svg viewBox="0 0 16 16" fill="none"><path d="M5 3l5 5-5 5" stroke="currentColor" stroke-width="1.2"/></svg>'
+  const plusSvg = '<svg data-icon="dsw-icon-new-chat" viewBox="0 0 16 16" fill="none"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.3"/></svg>'
+
+  // 12 projects so the list is taller than the scroll box: picking a project far
+  // down can only work if the plugin scrolls the sidebar itself.
+  const projects = []
+  for (let i = 0; i < 12; i++) {
+    const id = window.__projectIds[i]
+    projects.push({
+      id,
+      title: '项目 ' + String.fromCharCode(65 + i),
+      sessions: i === 11 ? [] : [
+        { id: 's-' + i + '-0', title: '会话 ' + i + '·0', time: '刚刚' },
+        { id: 's-' + i + '-1', title: '会话 ' + i + '·1', time: '2小时' },
+      ],
+      /* A nested project block: its sessions must never be mistaken for the
+       * parent project's most recent conversation. */
+      children: i === 2
+        ? [{ id: '0000000f-0000-4000-8000-000000000000', title: '子项目', sessions: [{ id: 's-child', title: '子项目里的会话', time: '3小时' }], children: [] }]
+        : [],
+    })
+  }
+
+  function rowHtml(opts) {
+    return '<span class="xb_slot xb_folder' + (opts.active ? ' xb_folderActive' : '') + '">' + folderSvg + '</span>' +
+      '<span class="xb_slot xb_chevron">' + chevronSvg + '</span>' +
+      '<span class="xb_title">' + opts.title + '</span>' +
+      (opts.time ? '<span class="xb_time">' + opts.time + '</span>' : '') +
+      (opts.newChat ? '<button type="button" class="xb_new" data-new-chat="' + opts.id + '" aria-label="新会话">' + plusSvg + '</button>' : '')
+  }
+
+  function buildGroup(project) {
+    const section = document.createElement('div')
+    section.className = 'xb_groupSection'
+
+    const wrap = document.createElement('div')
+    const row = document.createElement('div')
+    row.className = 'xb_projectRow'
+    row.setAttribute('data-row-key', 'workspace:' + project.id)
+    row.setAttribute('role', 'treeitem')
+    row.innerHTML = rowHtml({ title: project.title, active: project.id === window.__active.project, newChat: true, id: project.id })
+    wrap.appendChild(row)
+    section.appendChild(wrap)
+
+    for (const child of project.children || []) section.appendChild(buildGroup(child))
+
+    for (const session of project.sessions) {
+      const sr = document.createElement('div')
+      sr.className = 'xb_sessionRow' + (session.id === window.__active.session ? ' selected' : '')
+      sr.setAttribute('data-row-key', 'session:' + session.id)
+      sr.setAttribute('role', 'treeitem')
+      sr.innerHTML = rowHtml({ title: session.title, time: session.time, active: false, id: project.id })
+      section.appendChild(sr)
+    }
+    return section
+  }
+
+  const list = document.getElementById('list')
+  for (const project of projects) list.appendChild(buildGroup(project))
+
+  /* Host emulation: what the real app does when its own controls are pressed. */
+  function markActive(projectId, sessionId) {
+    window.__active = { project: projectId, session: sessionId }
+    for (const row of document.querySelectorAll('[data-row-key^="workspace:"]')) {
+      const id = row.getAttribute('data-row-key').slice('workspace:'.length)
+      const folder = row.querySelector('.xb_folder')
+      if (folder !== null) folder.classList.toggle('xb_folderActive', id === projectId)
+    }
+    for (const row of document.querySelectorAll('[data-row-key^="session:"]')) {
+      row.classList.toggle('selected', row.getAttribute('data-row-key') === 'session:' + sessionId)
+    }
+    if (sessionId !== null) document.getElementById('stage').textContent = stageText(projectId, sessionId)
+  }
+  /* Debug line under the conversation. Show the titles a person would read in the
+   * sidebar, not the raw ids, so the harness can also be used for screenshots. */
+  function titleOf(rowKey) {
+    const row = Array.from(document.querySelectorAll('[data-row-key]'))
+      .find(candidate => candidate.getAttribute('data-row-key') === rowKey)
+    const title = row === undefined ? null : row.querySelector('.xb_title')
+    return title === null ? rowKey : title.textContent
+  }
+  function stageText(projectId, sessionId) {
+    const project = titleOf('workspace:' + projectId)
+    const session = sessionId === null ? '新会话' : titleOf('session:' + sessionId)
+    return '当前会话：' + session + ' · ' + project
+  }
+  function addSessionRow(projectId) {
+    const section = Array.from(document.querySelectorAll('.xb_groupSection')).find(section => {
+      const row = section.querySelector('[data-row-key^="workspace:"]')
+      return row !== null && row.getAttribute('data-row-key') === 'workspace:' + projectId
+    })
+    if (section === undefined) return
+    const sr = document.createElement('div')
+    sr.className = 'xb_sessionRow'
+    sr.setAttribute('data-row-key', 'session:new-' + projectId + '-' + Date.now())
+    sr.setAttribute('role', 'treeitem')
+    sr.innerHTML = rowHtml({ title: '新会话', time: '刚刚', active: false, id: projectId })
+    const wrap = section.querySelector('.xb_projectRow').parentElement
+    wrap.insertAdjacentElement('afterend', sr)
+  }
+
+  document.addEventListener('click', event => {
+    const newChat = event.target.closest ? event.target.closest('[data-new-chat]') : null
+    if (newChat !== null) {
+      const projectId = newChat.getAttribute('data-new-chat')
+      window.__newChatCalls.push(projectId)
+      addSessionRow(projectId)
+      window.__active = { project: projectId, session: null }
+      markActive(projectId, null)
+      document.getElementById('stage').textContent = stageText(projectId, null)
+      return
+    }
+    const session = event.target.closest ? event.target.closest('[data-row-key^="session:"]') : null
+    if (session === null) return
+    const projectId = session.closest('.xb_groupSection').querySelector('[data-row-key^="workspace:"]')
+      .getAttribute('data-row-key').slice('workspace:'.length)
+    const sessionId = session.getAttribute('data-row-key').slice('session:'.length)
+    if (sessionId.indexOf('new-') === 0) {
+      window.__active = { project: projectId, session: sessionId }
+      markActive(projectId, sessionId)
+      return
+    }
+    window.__sessionClicks.push(sessionId)
+    markActive(projectId, sessionId)
+  })
+
+  window.__ModuleLoader__ = { load(options) { window.__captured = options } }
+  window.__dictionaries = {}
+  window.__menus = []
+  window.__slots = []
+  window.__ctx = {
+    effect(cb) { const dispose = cb(); return typeof dispose === 'function' ? dispose : () => {} },
+    on() { return () => {} },
+    locale: {
+      register(ns, dicts) { window.__dictionaries[ns] = dicts; return () => {} },
+      bind(ns) { return key => (window.__dictionaries[ns] && (window.__dictionaries[ns].zh[key] ?? window.__dictionaries[ns].en[key])) || key }
+    },
+    slots: {
+      inject(name, cb) { cb() },
+      register(options, component) { window.__slots.push({ options, component }); return () => {} }
+    },
+    contextMenus: { register(options) { window.__menus.push(options); return () => {} } },
+    get() { return undefined }
+  }
+</script>
+<script src="../client.js"></script>
+<script>
+  window.__plugin = window.__captured.factory(function (name) {
+    if (name === 'react') return window.React
+    throw new Error('unexpected require ' + name)
+  })
+  window.__plugin.apply(window.__ctx)
+
+  const overlayEntry = window.__slots.find(entry => entry.options && entry.options.name === 'shell.overlay')
+  if (overlayEntry !== undefined) {
+    window.ReactDOM.createRoot(document.getElementById('overlays')).render(window.React.createElement(overlayEntry.component))
+  }
+
+  const scrollBox = document.getElementById('scrollBox')
+  function blockOf(projectId) {
+    const row = document.querySelector('[data-row-key="workspace:' + projectId + '"]')
+    return row === null ? null : row.closest('[data-dws-group]') || row.closest('.xb_groupSection')
+  }
+  window.__report = () => {
+    const chip = document.querySelector('[data-dws-input-chip]')
+    const switcher = document.querySelector('[data-dws-switcher]')
+    const rows = switcher === null ? [] : Array.from(switcher.querySelectorAll('[data-dws-switch-row]')).map(row => ({
+      id: row.getAttribute('data-dws-switch-row'),
+      hasNew: row.querySelector('[data-dws-switch-new]') !== null,
+      marked: row.querySelector('[data-dws-switch-id]').getAttribute('aria-current') === 'true'
+        || (row.querySelector('.dws-switcherMark') || { textContent: '' }).textContent === '✓',
+    }))
+    const target = blockOf(window.__projectIds[9])
+    const visible = target === null ? null : (() => {
+      const box = scrollBox.getBoundingClientRect()
+      const rect = target.getBoundingClientRect()
+      return { top: Math.round(rect.top - box.top), bottom: Math.round(rect.bottom - box.top), height: Math.round(box.height) }
+    })()
+    return {
+      chip: chip === null ? null : { workspace: chip.getAttribute('data-dws-workspace'), title: chip.getAttribute('title'), expanded: chip.getAttribute('aria-expanded') },
+      switcherOpen: switcher !== null,
+      rows,
+      scrollTop: Math.round(scrollBox.scrollTop),
+      scrollMax: Math.round(scrollBox.scrollHeight - scrollBox.clientHeight),
+      targetProject9: visible,
+      active: window.__active,
+      newChatCalls: window.__newChatCalls.slice(),
+      sessionClicks: window.__sessionClicks.slice(),
+      hint: switcher === null ? null : (switcher.querySelector('.dws-switcherHint') || {}).textContent,
+    }
+  }
+  window.__openSwitcher = () => {
+    const chip = document.querySelector('[data-dws-input-chip]')
+    if (chip === null) return false
+    chip.click()
+    return document.querySelector('[data-dws-switcher]') !== null
+  }
+  window.__clickSwitchRow = (projectId) => {
+    const row = document.querySelector('[data-dws-switch-row="' + projectId + '"]')
+    if (row === null) return false
+    row.querySelector('[data-dws-switch-id]').click()
+    return true
+  }
+  window.__clickSwitchNew = (projectId) => {
+    const row = document.querySelector('[data-dws-switch-row="' + projectId + '"]')
+    if (row === null) return false
+    row.querySelector('[data-dws-switch-new]').click()
+    return true
+  }
+</script>
+</body>
+</html>

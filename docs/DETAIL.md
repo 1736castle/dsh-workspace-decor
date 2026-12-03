@@ -55,7 +55,7 @@ This folder is a local DSH bundle, so installing it needs nothing but a path:
 
 ```
 plugin_manager  action: install_bundle  target: <this folder>
-plugin_manager  action: remove_bundle   target: @local/dsh-workspace-decor   (before a new version)
+plugin_manager  action: remove_bundle   target: dsh-workspace-decor   (before a new version)
 ```
 
 An already running window picks the enabled bundle up without a restart: the host pushes the changed module graph and the page re-fetches the bundle on its own.

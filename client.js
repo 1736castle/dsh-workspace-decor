@@ -1,7 +1,7 @@
 /* Workspace icon + color labels, and a per-project tint on each project's session
  * block in the sidebar. Client half: no build step, loaded through the ModuleLoader. */
 window.__ModuleLoader__.load({
-  id: '@local/dsh-workspace-decor',
+  id: 'dsh-workspace-decor',
   factory(require) {
     const React = require('react')
     const h = React.createElement
@@ -904,7 +904,7 @@ window.__ModuleLoader__.load({
         style.setAttribute('data-plugin-css', tagId)
         document.head.appendChild(style)
       }
-      style.dataset.plugin = '@local/dsh-workspace-decor'
+      style.dataset.plugin = 'dsh-workspace-decor'
       if (style.textContent !== CSS) style.textContent = CSS
       return style
     }
@@ -1094,7 +1094,7 @@ window.__ModuleLoader__.load({
         pt: { ...pt, ...colorNames },
       }) : null), 'workspace-decor: strings')
       ctx.effect(() => {
-        const style = installStyle('@local/dsh-workspace-decor/decor.css')
+        const style = installStyle('dsh-workspace-decor/decor.css')
         const observer = attachObserver()
         const onClick = (event) => {
           if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return

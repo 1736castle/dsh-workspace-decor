@@ -55,7 +55,7 @@
 
 ```
 plugin_manager  action: install_bundle  target: <本目录>
-plugin_manager  action: remove_bundle   target: @local/dsh-workspace-decor   （更新版本前）
+plugin_manager  action: remove_bundle   target: dsh-workspace-decor   （更新版本前）
 ```
 
 已经打开的窗口会直接加载已启用的 bundle，无需重启：宿主推送变化的模块图，页面会自行重新拉取 bundle。

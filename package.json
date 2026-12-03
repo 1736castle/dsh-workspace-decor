@@ -1,7 +1,12 @@
 {
   "name": "dsh-workspace-decor",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "type": "module",
+  "scripts": {
+    "check:client-id": "node scripts/check-client-id.mjs",
+    "prepack": "node scripts/check-client-id.mjs",
+    "test": "node scripts/check-client-id.mjs"
+  },
   "description": "Workspace icon + colour labels, a per-project tint on each project’s session block in the sidebar, the same colour on every workspace-picker entry, a project chip in the composer toolbar, and an automatic sidebar jump to the project chosen in the workspace picker.",
   "license": "MIT",
   "author": "1736castle",
@@ -46,6 +51,7 @@
     "README.md",
     "preview.svg",
     "docs",
+    "scripts",
     "locale/*.json",
     "assets",
     "screenshots.json"

@@ -45,6 +45,12 @@ DSH 侧栏里每个工作区是一个项目块：项目行 + 它下面的会话�
 
 在 DSH 插件市场搜索 `dsh-workspace-decor` 安装，或把本仓库作为本地 bundle 安装。浏览器代码已预构建，无需构建步骤、无运行时依赖。
 
+### 客户端注册 id（打包自检）
+
+**客户端 bundle 的注册 id 必须等于包名。** DSH Web 客户端模块表用包名作为引导行 id，`client.js` 必须用同一个字符串调用 `window.__ModuleLoader__.load({ id })`；`package.json` 的 `name`、`cordis.patch.yml` 里 `insert` 条目的 `name`、`client.js` 的 `id` 三者必须完全一致。三者不一致时，整段客户端代码不会执行（控制台出现 `could not load`），但插件列表仍显示 enabled / active，因为 `index.js` 的 `apply()` 是空实现。
+
+打包前运行 `npm run check:client-id` 可断言三者相等，不相等会直接报错退出；`prepack` 已挂上这条检查，`npm pack` / 发布时会自动执行。
+
 ### 搜索关键词
 
 插件市场的搜索按名称和描述匹配（中文按连续的词串匹配，词与词之间不会自动拆分），插件条目里的中英文描述已经写进下面这些词，搜其中任意一个都能命中：
@@ -95,6 +101,12 @@ Every workspace in the DSH sidebar renders as one project block: the project row
 ### Install
 
 Install it from the DSH plugin market (search for `dsh-workspace-decor`), or install this repository as a bundle. The package ships its browser code prebuilt: zero runtime dependencies and no build step.
+
+### Client registration id (pre-pack check)
+
+**The client bundle's registration id must equal the package name.** The DSH Web client module table uses the package name as the bootstrap row id, so `client.js` must call `window.__ModuleLoader__.load({ id })` with that exact string. Three values must match: `package.json`'s `name`, the `insert` entry's `name` in `cordis.patch.yml`, and the `id` in `client.js`. When they drift apart the whole client half silently never runs (the console shows `could not load`) while the plugin row still reads enabled / active, because `index.js`'s `apply()` is empty.
+
+Run `npm run check:client-id` before packing to assert the three are equal; it exits non-zero on a mismatch. `prepack` runs it automatically for `npm pack` and publishing.
 
 ### Search keywords
 

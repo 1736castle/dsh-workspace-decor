@@ -33,12 +33,14 @@ Give every project in the DeepSeek Harness sidebar an icon and a colour — on i
 
 DSH 侧栏里每个工作区是一个项目块：项目行 + 它下面的会话。这个插件让每个项目拥有自己的图标和颜色，并把这个颜色带到所有"你可能选错项目"的地方，让侧栏读起来像分好颜色的章节，而不是一长串同名条目。
 
-### 0.9.2 更新要点
+### 0.10.0 更新要点
 
-- **输入框工具栏新增项目切换器**：点标签弹出项目组列表，每行铺满该项目自己的颜色；点整行进入它的最新会话，每行右侧 ＋ 在那个项目下新建会话。
-- **切换后自动补跳**：侧栏先跳到该项目，等布局稳定（最多 8 趟）再补一次跳转，落在真正可见的位置。
-- **切换器滚动条改成细线**：磨砂卡片里不再透出系统滚动条，深浅主题一致。
-- **新增动图与交互演示页** `test/switch.html`：侧栏可滚动、会话行可点、＋ 会插入新会话，切换与跳转都能在上面复现。
+- **配色与标题文字颜色**：颜色预设 12 → 30，新增自定义颜色（系统取色器 + 十六进制输入）；项目标题可单独设置文字颜色（30 个预设色、自定义或默认），并把文字色带到项目行、切换器和会话标签；子工作区可继承父工作区的背景色与文字色。
+- **子工作区管理**：在项目对话框里新建、重命名、移除子工作区（在实际工作区目录下创建真实子文件夹）；输入框工具栏的项目切换器可展开/折叠子工作区层级。
+- **关注会话区（置顶）**：侧栏会话列表最上方新增吸附固定的「★ 关注会话」面板，按「等待我回复 / 正在执行 / 已完成未读」和「当前会话」分组，每组一张带图标、数量徽标和状态色的卡片；面板外层 2px 白色边框加深色描边，滚动时不透底。
+- **未读烟花与分组配色**：「已完成未读」条目内持续循环多色烟花，点开读掉后停止；面板标题右侧的调色按钮可展开四组配色区，提供 12 个预设色、自定义取色器和「恢复默认」，选择保存到本地。
+- **工具**：新增「工具」区，可一键为当前项目或所有项目重新自动配色，并按标题自动排序工作区。
+- **新增交互演示页** `test/follow.html`：内置 56 项断言，覆盖自动收纳、置顶吸附、分组卡片、烟花、点击打开、折叠记忆、配色与刷新后恢复。
 
 ### 功能
 
@@ -48,6 +50,7 @@ DSH 侧栏里每个工作区是一个项目块：项目行 + 它下面的会话�
 - **选完自动跳转**：在列表里选中一个项目后，侧栏会自动滚动到该项目所在的彩色区块，即使它在列表下方看不见的位置，也能立刻确认"我刚选的是哪个"。
 - **输入框工具栏项目切换器**：输入框左侧、**标准** 模式后面有一颗项目标签，带颜色圆点和项目名。点一下弹出项目组列表，**每一行都用该项目自己的颜色铺满整行底色并带左侧色条**，当前项目颜色更深并打勾——不用读名字，扫一眼颜色就知道要选哪个。点整行会进入那个项目最新的会话；每行右侧还有一个 ＋ 按钮，直接在那个项目下新建会话（项目还没有会话时，点整行也会新建）。所以在会话中途也能换项目，不必先退出；选的是当前项目时仍然只是跳转侧栏。切换或新建之后，侧栏都会滚到该项目的彩色区块——进入另一个项目会让下面的块整体位移，所以布局稳定后还会补一次跳转。输入框太窄时标签收成只剩圆点，工具栏不会换行。
 - **会话窗口里的标签**：会话打开期间，顶部标题栏右侧和最新一条消息末尾（紧挨 token 数与时间）各有一枚项目色标签，颜色与侧栏一致，选错项目在开口之前就能发现。
+- **关注会话区（置顶）**：侧栏会话列表最上方固定一块「★ 关注会话」面板，**滚动列表时它始终吸附在顶部**，不会被滚走。整个面板外圈有一圈醒目的白色边框（2px 白边 + 深色外描边），深浅主题与壁纸背景下都清晰可见，一眼就能认出这是关注窗口。它自动收纳需要留意的会话并按状态分组：**等待我回复**（细分为等待确认 / 等待回答 / 等待审查）、**正在执行**、**已完成未读**，以及当前选中的会话（**当前会话**）。四个分组各自渲染成一张独立的“状态卡片”：带该组颜色的极淡底色、同色细描边和左侧 3px 色条，组间留出间距；组头左侧是状态图标（等待 ⏳、执行 ◐ 带脉动、未读 ✦、当前 ▸），标题以各自状态的颜色（黄 / 蓝 / 绿）闪烁提示，右侧为数量徽标。「当前会话」放在三个注意力分组下方、用一条细分隔线隔开，做成中性灰的“正在查看”卡片：没有左侧色条、不闪烁、不抢注意力。**每个「已完成未读」条目自身范围内持续循环爆闪多色烟花**（画在条目底层的 canvas，文字和点击不受影响；不因系统减少动画或切换会话而停），只有点开该条目读掉未读时烟花才停止并销毁。每条左列是所属项目标题、右列是会话标题；两列文字统一为白色，整行底色由该项目的颜色混入深色底（仍可按颜色区分项目），浅色与深色主题下白字都清晰可读。点条目直接打开该会话；打开后切到别的会话时，如果它已不再处于上述任一状态，就会自动从关注区移除，本地存储同步清理；重新进入等待、执行或未读状态时会自动回到面板。面板标题可折叠，折叠状态会记住。面板底色由插件按当前主题实时合成成不透明纯色，深色主题、半透明侧栏和壁纸背景下滚动到面板后面的会话行也不会透出来。点标题栏右侧的调色按钮可在面板内展开配色区：等待我回复、正在执行、已完成未读、当前会话四组各一行，提供 12 个预设色块、自定义取色器和「恢复默认」；选色后该组的标题、图标、卡片底色与描边、条目小圆点、等待标签和闪烁动画（以及未读烟花中的主色）立即换色，选择存入 `dsh-workspace-decor.v1.follow.colors`，刷新后保持，不改项目颜色。项目块内部不再单独显示运行中列表。
 - **自动配色**：新项目按工作区 id 自动得到一个颜色，重启不变；新增或删除项目不会让其他项目换色。
 - **子项目独立**：嵌套的子项目用自己的颜色，不继承父项目。
 - **本地存储**：选择只存在本机浏览器（`dsh-workspace-decor.v1`），不会写进工作区文件。
@@ -86,6 +89,7 @@ DSH 侧栏里每个工作区是一个项目块：项目行 + 它下面的会话�
 - [docs/DETAIL.zh.md](docs/DETAIL.zh.md) — 中文细节：工作原理、选择器实现、诊断字段、卸载说明。
 - [test/case.html](test/case.html) — 镜像宿主侧栏结构的独立测试页，前两张截图即用它和真实界面生成。
 - [test/switch.html](test/switch.html) — 输入框切换器的独立测试页：项目行带「新会话」按钮、会话行可点、侧栏可滚动，切换项目、点＋新建、自动跳转都能在这页上验证。
+- [test/follow.html](test/follow.html) — 关注会话区的独立测试页：内置 56 项断言（首轮 53 项 + 刷新后 3 项），覆盖自动收纳、按状态分组、置顶吸附、面板白色外框、状态卡片与图标、当前会话中性底部卡片、未读条目内烟花持续绘制及点击后停止、条目左右列与白字可读性（含深色主题）、分组标题字号与闪烁、点击打开、切换后移除、重新进入状态后回归、折叠记忆、半透明/深色主题下的不透明底色、分组配色即时生效、恢复默认，以及刷新后从本地存储读回配色。
 
 ### 许可
 
@@ -99,12 +103,14 @@ MIT
 
 Every workspace in the DSH sidebar renders as one project block: the project row plus the sessions below it. This plugin gives each project its own icon and colour and carries that colour everywhere you might pick or mis-pick a project, so the sidebar reads as colour-coded sections instead of one long list of similar titles.
 
-### What's new in 0.9.2
+### What's new in 0.10.0
 
-- **A project switcher in the composer toolbar** — the chip opens the list of projects, each row filled with that project's own colour; picking a row opens its latest conversation and a **＋** per row starts a new chat inside that project.
-- **The sidebar follows the pick** — it jumps to the project first, then repeats the jump once the layout has settled (at most 8 passes) so it lands where the block really is.
-- **A hairline scrollbar in the switcher** — no platform scrollbar shows through the frosted card, in the light theme and the dark one.
-- **A recorded animation and the interactive `test/switch.html` harness** — the sidebar scrolls, session rows are clickable and ＋ inserts a session, so switching and the jump can be replayed there.
+- **Colours and title text colour** — the palette grows from 12 to 30 presets, with a custom colour (system picker + hex input); each project title can get its own text colour (30 presets, custom or default), carried into the project row, switcher and session badges; a sub-workspace can follow the parent workspace's background and text colours.
+- **Sub-workspace management** — create, rename and remove sub-workspaces (real folders under the workspace); the composer project switcher can expand or collapse the sub-workspace tree.
+- **Followed conversations (pinned)** — a sticky "★ Followed conversations" panel at the top of the session list, grouped into Waiting for your reply / Running / Completed · unread and Current conversation, each a state card with icon, count badge and state colour; the panel has a 2px white outer border with a dark edge and an opaque background while the list scrolls.
+- **Fireworks and per-group colours** — every Completed · unread row loops multicolour fireworks that stop once the row is opened; a palette button in the panel header opens four colour rows with 12 presets, a custom picker and Reset to default, saved locally.
+- **Utilities** — a Utilities section re-colours the current project or all projects automatically and sorts workspaces by title.
+- **A new interactive harness** `test/follow.html` — 56 built-in assertions covering auto-inclusion, sticky pinning, state cards, fireworks, click-to-open, fold memory, colours and their restore after reload.
 
 ### What it does
 
@@ -114,6 +120,7 @@ Every workspace in the DSH sidebar renders as one project block: the project row
 - **Sidebar jump on pick** — picking a project scrolls the sidebar straight to that project's coloured block, even when it sits below the fold, so "which one did I just pick" is answerable at a glance.
 - **A project switcher in the composer toolbar** — the empty seat at the left of the composer toolbar, after the **标准** preset, holds a chip with the active project's colour dot and title. Clicking it opens the list of projects, and **every row is filled with that project's own colour plus a left colour strip** — the current project deeper, outlined and ticked, so the right project can be recognised by colour without reading titles. Picking a row enters that project's latest conversation; a **＋** button at the right of each row starts a new conversation inside that project (a project with no conversations starts one when the row itself is picked). So a conversation can move to the right project without leaving it. Picking the current project still just jumps the sidebar. Either way the sidebar scrolls to that project's coloured block, and because entering another project shifts every block below it, the jump is repeated once the layout has settled. When the composer is too narrow to keep one row, the chip collapses to the colour dot alone so the toolbar never wraps.
 - **Project badges inside the chat window** — while a conversation is open, the project it belongs to is labelled with a colour pill: one in the session header (top right) and one at the end of the latest message, right next to the token count and time. The colour matches the sidebar, so a mis-scoped session is obvious before you type.
+- **Followed conversations (pinned)** — a sticky "★ Followed conversations" panel sits at the top of the session list and stays pinned there while the list scrolls. The whole panel is framed by a prominent 2px white outer border with a dark outer edge, so it is recognisable at a glance in light, dark and wallpaper themes. It collects the conversations that need your attention, grouped by state: **Waiting for your reply** (split into waiting approval / answer / plan review), **Running**, **Completed · unread**, and the conversation you currently have open (**Current conversation**). Each group is rendered as its own state card with a faint tint, a matching hairline border, a 3px colour bar on the left and spacing between cards; the card header shows a state icon (⏳ waiting, pulsing ◐ running, ✦ unread, ▸ current), a bold blinking title in the state colour and a count badge. **Current conversation** sits below the three attention groups behind a hairline divider as a neutral grey "viewing" card — no colour bar and no blinking. Every **Completed · unread** row keeps looping multicolour fireworks inside its own bounds (a canvas beneath the text, pointer-transparent; it does not stop for reduced-motion settings or when you switch conversations) and stops only when the row is clicked and read. Every row shows the project title on the left and the session title on the right; both labels are white and the row tint mixes the project's colour into a dark base, so the text stays readable in light and dark themes while rows are still distinguishable by project colour. Clicking an entry opens that conversation. After you open one and switch to another conversation, it is dropped from the panel (and from local storage) if none of those states still apply; whenever it enters waiting, running or unread again it comes back automatically. The panel header folds and remembers its state. The panel surface is composited at runtime into an opaque colour from the current theme, so session rows scrolling underneath never show through — not in the dark theme, with a translucent sidebar token, or over a wallpaper. A palette button at the right of the header opens an in-panel colour section: one row each for Waiting for your reply, Running, Completed · unread and Current conversation, with 12 preset swatches, a custom colour picker and Reset to default. Picking a colour immediately recolours that group's heading, icon, card tint and border, entry dots, waiting tag, blink animation (and the accent in the unread fireworks); the choice is stored in `dsh-workspace-decor.v1.follow.colors` and survives a reload without touching project colours. Project blocks no longer show a separate running list.
 - **Automatic colours** — a new project starts with a colour derived from its workspace id, so nothing has to be configured, and adding a project never recolours existing ones. Nested sub-projects keep their own colour instead of inheriting the parent's.
 - **Storage** — choices are saved in this machine's browser storage only (`dsh-workspace-decor.v1`); nothing is written into the workspace files.
 
@@ -145,6 +152,7 @@ The market searches a plugin's name and description. A Chinese query matches a c
 - [docs/DETAIL.md](docs/DETAIL.md) — behaviour, the `dsh-workspace-decor.v1` storage key, the diagnostics view and uninstall notes.
 - [test/case.html](test/case.html) — a standalone harness that mirrors the host's sidebar structure; the screenshots above were taken from it and from the live client, so the names and projects in them are examples rather than a real workspace list.
 - [test/switch.html](test/switch.html) — a harness for the composer switcher: project rows carry the "new conversation" button, session rows are clickable and the sidebar scrolls, so switching, ＋ and the automatic jump can all be replayed here.
+- [test/follow.html](test/follow.html) — a harness for the followed-conversations panel: 56 built-in assertions (53 on the first run plus 3 after a reload), covering auto-inclusion, state grouping, sticky pinning, the white outer frame, state cards and icons, the neutral bottom card for the current conversation, continuous fireworks inside unread rows that stop once the row is clicked, row columns and white text readability (including the dark theme), heading size and blink, click-to-open, removal after switching away, re-entry on new activity, the fold state, the opaque surface under translucent or dark theme tokens, live per-group colours, reset to default, and reading the colours back from local storage after a reload.
 
 ### License
 

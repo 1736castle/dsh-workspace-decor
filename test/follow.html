@@ -1,0 +1,645 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>workspace-decor followed conversations harness</title>
+<style>
+  :root {
+    --dsw-radius-md: 6px;
+    --dsh-sidebar-row-padding: 8px;
+    --dsh-sidebar-label-gap: 6px;
+    --dsh-sidebar-paint-inset: 4px;
+    --dsw-alias-label-primary: #0f1115;
+    --dsw-alias-label-secondary: #61666b;
+    --dsw-alias-interactive-bg-hover: rgba(15,17,21,.06);
+    --dsw-specific-sidebar-fill: #fafafa;
+    --dsw-alias-link: #2f6feb;
+    --dsw-alias-state-business-primary: #2f6feb;
+    --dsw-alias-border-l3: rgba(15,17,21,.18);
+    --dsw-alias-border-l1: rgba(15,17,21,.10);
+    --dsw-alias-border-l2: rgba(15,17,21,.16);
+    --dsw-alias-bg-mask-1: rgba(15,17,21,.35);
+    --dsw-alias-bg-base: #ffffff;
+    --dsw-alias-bg-l1: rgba(15,17,21,.05);
+    --dsw-alias-bg-l2: rgba(15,17,21,.09);
+    --dsw-alias-bg-l3: rgba(15,17,21,.14);
+  }
+  html, body { margin: 0; background: #eceff3; color: #0f1115;
+    font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif; }
+  .frame { height: 100vh; display: grid; grid-template-columns: 320px 1fr; }
+  .xb_sidebar { background: var(--dsw-specific-sidebar-fill); padding: 10px 8px; box-sizing: border-box; overflow: hidden; display: flex; flex-direction: column; }
+  .sectionTitle { font-size: 12px; opacity: .55; padding: 6px 8px 8px; flex: none; }
+  .xb_listArea { display: block; min-height: 0; flex: 1 1 auto; overflow-y: auto; margin-left: -4px; padding-inline: 4px; box-sizing: border-box; }
+  .xb_treeBody { display: flex; flex-direction: column; }
+  .list { display: flex; flex-direction: column; }
+  .xb_groupSection { position: relative; }
+  .xb_groupSection + .xb_groupSection { margin-top: 4px; }
+  .xb_groupSection > * + * { margin-top: 2px; }
+  .xb_projectRow, .xb_sessionRow {
+    display: flex; align-items: center; gap: 6px; border-radius: var(--dsw-radius-md);
+    box-sizing: border-box; padding: 0 8px; height: 30px; cursor: pointer; font-size: 13px;
+  }
+  .xb_projectRow:hover, .xb_sessionRow:hover { background-color: var(--dsw-alias-interactive-bg-hover); }
+  .xb_sessionRow.selected { background-color: var(--dsw-alias-interactive-bg-hover); }
+  .xb_title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .xb_time { font-size: 11px; color: rgba(15,17,21,.45); flex: none; }
+  .center { padding: 24px; font-size: 13px; }
+  #out { font-family: Consolas, monospace; font-size: 12px; white-space: pre-wrap; line-height: 1.6; }
+  .ok { color: #0b7a3b; } .fail { color: #b00020; }
+</style>
+</head>
+<body>
+  <div class="frame">
+    <div class="xb_sidebar">
+      <div class="sectionTitle">工作区</div>
+      <div class="xb_listArea" data-sidebar-list-area=""></div>
+      <div class="sectionTitle" style="padding-top:10px">（rail 模拟：日志）</div>
+    </div>
+    <div class="center">
+      <h3 style="margin-top:0">关注会话区 harness</h3>
+      <div id="out">running…</div>
+    </div>
+  </div>
+
+<script>
+  /* A reload with #keep=<first run summary> keeps localStorage so the persisted
+   * group colours can be verified against a fresh load of the plugin. */
+  const HASH = window.location.hash.replace(/^#/, '')
+  const KEEP_PREFIX = 'keep='
+  const KEEP_COLORS = HASH.indexOf(KEEP_PREFIX) === 0
+  const FIRST_SUMMARY = KEEP_COLORS ? decodeURIComponent(HASH.slice(KEEP_PREFIX.length)) : ''
+  if (!KEEP_COLORS) window.localStorage.clear()
+  const SEED_KEY = 'dsh-workspace-decor.v1'
+  const P1 = '11111111-1111-1111-1111-111111111111'
+  const P2 = '22222222-2222-2222-2222-222222222222'
+  window.localStorage.setItem(SEED_KEY, JSON.stringify({
+    [P1]: { icon: '🧠', color: '#F59F00' },
+    [P2]: { icon: '🚢', color: '#F76707' },
+  }))
+  // Background tabs throttle rAF; drive sync callbacks through timers in the harness.
+  window.requestAnimationFrame = cb => setTimeout(() => cb(Date.now()), 0)
+  window.cancelAnimationFrame = id => clearTimeout(id)
+
+  /* ------------------------------- stores (mirror the host's observable shape) */
+  function createStore(initial) {
+    let state = initial
+    const listeners = new Set()
+    return {
+      getSnapshot() { return state },
+      subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn) },
+      set(next) { state = next; for (const fn of Array.from(listeners)) { try { fn() } catch (e) { console.error(e) } } },
+    }
+  }
+
+  const projects = [
+    { id: P1, title: 'DSH 插件', sessions: ['s-run', 's-wait', 's-unread'] },
+    { id: P2, title: '巷港彭记', sessions: ['s-approval', 's-plan', 's-idle'] },
+  ]
+  const titles = {
+    's-run': '整理关注区交互', 's-wait': '帮我确认一下部署脚本', 's-unread': '生成插件说明文档',
+    's-approval': '删除旧分支', 's-plan': '重构侧栏状态模块', 's-idle': '闲聊一下',
+  }
+  const ALL_IDS = Object.keys(titles)
+
+  const state = {
+    selected: 's-idle',
+    statuses: {
+      's-run': { running: true, pendingInteraction: null, completionUnread: false },
+      's-wait': { running: true, pendingInteraction: { kind: 'question', key: 'q1', sessionId: 's-wait', questions: [] }, completionUnread: false },
+      's-unread': { running: false, pendingInteraction: null, completionUnread: true },
+      's-approval': { running: true, pendingInteraction: { kind: 'approval', key: 'a1', sessionId: 's-approval' }, completionUnread: false },
+      's-plan': { running: false, pendingInteraction: { kind: 'plan-review', key: 'p1', sessionId: 's-plan' }, completionUnread: false },
+      's-idle': { running: false, pendingInteraction: null, completionUnread: false },
+    },
+    byId: {},
+    openCalls: [],
+  }
+  function rebuildById() {
+    const byId = {}
+    for (const id of ALL_IDS) {
+      byId[id] = {
+        id, title: titles[id], displayTitle: titles[id],
+        running: state.statuses[id].running === true,
+        completionUnread: state.statuses[id].completionUnread === true,
+        retainedBy: { mainView: id === state.selected ? 1 : 0 },
+        updatedAt: 1000 + ALL_IDS.indexOf(id),
+      }
+    }
+    state.byId = byId
+  }
+  rebuildById()
+
+  const sessionStatusStore = createStore(new Map(Object.entries(state.statuses).map(([id, s]) => [id, { ...s }])))
+  const sessionsListStore = createStore({ phase: 'ready', ids: ALL_IDS.slice(), byId: state.byId })
+  const workspacesListStore = createStore({
+    phase: 'ready',
+    items: projects.map(p => ({ workspaceId: p.id, title: p.title, path: 'E:\\' + p.title, sessionIds: p.sessions.slice(), createdAt: 0, updatedAt: 0 })),
+    archivedSessionIds: [],
+    pinnedSessionIds: [],
+  })
+  function publishStatuses() {
+    sessionStatusStore.set(new Map(ALL_IDS.map(id => [id, { ...state.statuses[id] }])))
+  }
+  function publishSessions() {
+    rebuildById()
+    sessionsListStore.set({ phase: 'ready', ids: ALL_IDS.slice(), byId: state.byId })
+  }
+
+  /* ------------------------------------------ DOM rows (mirror host attributes) */
+  const listArea = document.querySelector('[data-sidebar-list-area]')
+  const treeBody = document.createElement('div')
+  treeBody.className = 'xb_treeBody'
+  listArea.appendChild(treeBody)
+  const rowById = {}
+  for (const project of projects) {
+    const section = document.createElement('div')
+    section.className = 'xb_groupSection'
+    const ws = document.createElement('div')
+    ws.className = 'xb_projectRow'
+    ws.setAttribute('data-row-key', 'workspace:' + project.id)
+    ws.setAttribute('role', 'treeitem')
+    ws.innerHTML = '<span class="xb_title">' + project.title + '</span>'
+    section.appendChild(ws)
+    for (const sid of project.sessions) {
+      const row = document.createElement('div')
+      row.className = 'xb_sessionRow' + (sid === state.selected ? ' selected' : '')
+      row.setAttribute('data-row-key', 'session:' + sid)
+      row.setAttribute('aria-selected', sid === state.selected ? 'true' : 'false')
+      row.setAttribute('role', 'treeitem')
+      row.innerHTML = '<span class="xb_title">' + titles[sid] + '</span><span class="xb_time">1天</span>'
+      rowById[sid] = row
+      section.appendChild(row)
+    }
+    treeBody.appendChild(section)
+  }
+
+  function paintSelection(id) {
+    for (const sid of ALL_IDS) {
+      const row = rowById[sid]
+      row.classList.toggle('selected', sid === id)
+      row.setAttribute('aria-selected', sid === id ? 'true' : 'false')
+    }
+  }
+  function selectSession(id) {
+    state.selected = id
+    paintSelection(id)
+    publishSessions()
+  }
+
+  // host click on a sidebar session row = switch conversation
+  treeBody.addEventListener('click', (event) => {
+    const row = event.target.closest('[data-row-key^="session:"]')
+    if (row === null) return
+    selectSession(row.getAttribute('data-row-key').slice(8))
+    markReadOnOpen(state.selected)
+  })
+  function markReadOnOpen(id) {
+    if (state.statuses[id] && state.statuses[id].completionUnread) {
+      state.statuses[id] = { ...state.statuses[id], completionUnread: false }
+      publishStatuses()
+    }
+  }
+
+  const openCalls = []
+  const ctx = {
+    effect(cb) { const dispose = cb(); return typeof dispose === 'function' ? dispose : () => {} },
+    on() { return () => {} },
+    locale: {
+      register(ns, dicts) { window.__dictionaries[ns] = dicts; return () => {} },
+      bind(ns) { return key => (window.__dictionaries[ns] && (window.__dictionaries[ns].zh[key] ?? window.__dictionaries[ns].en[key])) || key },
+    },
+    slots: { inject() {}, register() { return () => {} } },
+    contextMenus: { register() { return () => {} } },
+    get(name) {
+      if (name === 'uiSession') return { sessionStatus: sessionStatusStore }
+      if (name === 'sessions') return { list: sessionsListStore }
+      if (name === 'workspaces') return { list: workspacesListStore }
+      if (name === 'uiWorkspace') return {
+        openSession(id) {
+          openCalls.push(id)
+          state.openCalls.push(id)
+          selectSession(id)
+          markReadOnOpen(id)
+        },
+      }
+      return undefined
+    },
+  }
+
+  window.__ctx = ctx
+  window.__captured = null
+  window.__ModuleLoader__ = { load(options) { window.__captured = options } }
+  window.__dictionaries = {}
+</script>
+<script src="../client.js"></script>
+<script>
+  window.__plugin = window.__captured.factory(function (name) {
+    if (name === 'react') return { createElement() { return null } }
+    throw new Error('unexpected require ' + name)
+  })
+  window.__plugin.apply(window.__ctx)
+
+  const out = document.getElementById('out')
+  const results = []
+  function check(name, ok, detail) {
+    results.push({ name, ok: Boolean(ok), detail: detail === undefined ? '' : String(detail) })
+    out.innerHTML += '<div class="' + (ok ? 'ok' : 'fail') + '">' + (ok ? 'PASS ' : 'FAIL ') + name + (detail !== undefined ? ' — ' + detail : '') + '</div>'
+  }
+  function tick(ms) { return new Promise(resolve => setTimeout(resolve, ms === undefined ? 60 : ms)) }
+  function panel() { return document.querySelector('[data-dws-follow-panel]') }
+  function item(id) { return document.querySelector('[data-dws-follow-session="' + id + '"]') }
+  function group(kind) { return document.querySelector('[data-dws-follow-group="' + kind + '"]') }
+  function groupNames() {
+    return Array.from(document.querySelectorAll('[data-dws-follow-group]')).map(g => g.getAttribute('data-dws-follow-group'))
+  }
+  function storedIds() {
+    try { return JSON.parse(window.localStorage.getItem('dsh-workspace-decor.v1.follow') || '[]').map(e => e.id) } catch (e) { return [] }
+  }
+  function colorParts(value) {
+    if (typeof value !== 'string') return null
+    let m = /^rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)/.exec(value)
+    if (m !== null) return [Number(m[1]), Number(m[2]), Number(m[3])]
+    m = /^color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/.exec(value)
+    if (m !== null) return [Number(m[1]) * 255, Number(m[2]) * 255, Number(m[3]) * 255]
+    return null
+  }
+  function whiteContrast(value) {
+    const p = colorParts(value)
+    if (p === null) return 0
+    const lin = c => { const v = c / 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4) }
+    const lum = 0.2126 * lin(p[0]) + 0.7152 * lin(p[1]) + 0.0722 * lin(p[2])
+    return 1.05 / (lum + 0.05)
+  }
+  window.__follow = { results, state, tick, panel, item, group, groupNames, storedIds, selectSession, publishStatuses, publishSessions, titles }
+
+  ;(async function run() {
+    await tick(140)
+
+    if (KEEP_COLORS) {
+      /* Fresh load after a reload: persisted colours must be applied from storage. */
+      const saved = JSON.parse(window.localStorage.getItem('dsh-workspace-decor.v1.follow.colors') || '{}')
+      check('reload: saved colours present in storage', saved.waiting === undefined && saved.running === '#00c2ff' && saved.unread === '#be4bdb', JSON.stringify(saved))
+      const headColor = (kind) => {
+        const g = group(kind)
+        const h = g === null ? null : g.querySelector('.dws-followGroupHead')
+        return h === null ? '' : getComputedStyle(h).color
+      }
+      check('reload: group heads come back in saved colours without interaction',
+        headColor('waiting') === 'rgb(232, 163, 23)' && headColor('running') === 'rgb(0, 194, 255)' && headColor('unread') === 'rgb(190, 75, 219)',
+        [headColor('waiting'), headColor('running'), headColor('unread')].join(' / '))
+      const paletteButton = panel() === null ? null : panel().querySelector('[data-dws-follow-palette]')
+      if (paletteButton !== null) { paletteButton.click(); await tick(120) }
+      const paletteRows = Array.from(document.querySelectorAll('[data-dws-follow-color-row]'))
+      const inputs = {}
+      for (const row of paletteRows) {
+        const input = row.querySelector('[data-dws-follow-color-input]')
+        inputs[row.getAttribute('data-dws-follow-color-row')] = input === null ? '' : input.value
+      }
+      check('reload: palette shows saved colours and reset states', paletteRows.length === 4 && inputs.waiting === '#e8a317' && inputs.running === '#00c2ff' && inputs.unread === '#be4bdb' && inputs.current === '#9aa3b2',
+        JSON.stringify(inputs))
+      const failedNow = results.filter(r => !r.ok)
+      const reloadSummary = failedNow.length === 0 ? 'ALL PASS (' + results.length + ')' : 'FAILED ' + failedNow.length + ' of ' + results.length + ': ' + failedNow.map(f => f.name).join(' | ')
+      window.__testResults = results
+      const firstPass = FIRST_SUMMARY.indexOf('ALL PASS') === 0 && reloadSummary.indexOf('ALL PASS') === 0
+      const firstCount = Number((/\((\d+)\)/.exec(FIRST_SUMMARY) || [0, 0])[1])
+      const combined = firstPass
+        ? 'ALL PASS (first run ' + firstCount + ' + reload ' + results.length + ')'
+        : FIRST_SUMMARY + ' | reload: ' + reloadSummary
+      window.__testSummary = combined
+      out.innerHTML = '<div class="' + (firstPass ? 'ok' : 'fail') + '"><b>' + combined + '</b></div>' + out.innerHTML
+      return
+    }
+
+    /* 1) panel created above the list, groups and counts correct */
+    check('panel exists in list area', panel() !== null && panel().parentElement === document.querySelector('[data-sidebar-list-area]'))
+    check('panel is first child', listArea.firstElementChild === panel(), panel() === null ? 'no panel' : panel().className)
+    check('collapsed defaults to expanded', panel() && panel().getAttribute('data-dws-follow-collapsed') === '0' && panel().querySelector('[data-dws-follow-toggle]').getAttribute('aria-expanded') === 'true')
+    check('follow panel is framed by a prominent white outer border', (() => {
+      const cs = getComputedStyle(panel())
+      return cs.borderTopStyle === 'solid' && parseFloat(cs.borderTopWidth) >= 2
+        && cs.borderTopColor === 'rgb(255, 255, 255)' && cs.borderRightColor === 'rgb(255, 255, 255)'
+        && cs.borderBottomColor === 'rgb(255, 255, 255)' && cs.borderLeftColor === 'rgb(255, 255, 255)'
+        && cs.boxShadow.indexOf('rgba(0, 0, 0') >= 0
+    })(), getComputedStyle(panel()).borderTopWidth + ' ' + getComputedStyle(panel()).borderTopColor)
+    check('group order waiting,running,unread', JSON.stringify(groupNames()) === JSON.stringify(['waiting', 'running', 'unread']), JSON.stringify(groupNames()))
+    check('waiting count 3', group('waiting') && group('waiting').querySelectorAll('[data-dws-follow-session]').length === 3, group('waiting') && group('waiting').querySelector('.dws-followGroupCount').textContent)
+    check('running count 1 (s-run)', group('running') && group('running').querySelector('[data-dws-follow-session="s-run"]') !== null && group('running').querySelectorAll('[data-dws-follow-session]').length === 1)
+    check('unread has s-unread', item('s-unread') !== null && item('s-unread').getAttribute('data-dws-follow-kind') === 'unread')
+    check('selected idle s-idle not followed/shown', item('s-idle') === null)
+    check('waiting tags distinct', item('s-wait').querySelector('.dws-followTag').textContent === '等待回答' && item('s-approval').querySelector('.dws-followTag').textContent === '等待确认' && item('s-plan').querySelector('.dws-followTag').textContent === '等待审查', [item('s-wait').querySelector('.dws-followTag').textContent, item('s-approval').querySelector('.dws-followTag').textContent, item('s-plan').querySelector('.dws-followTag').textContent].join('/'))
+    check('follow title & total', panel().querySelector('.dws-followHeadTitle').textContent === '关注会话' && panel().querySelector('.dws-followTotal').textContent === '5', panel().querySelector('.dws-followHeadTitle').textContent + ' / ' + panel().querySelector('.dws-followTotal').textContent)
+    check('no per-project running panel is rendered', document.querySelector('[data-dws-running-panel]') === null && document.querySelector('[data-dws-running-session]') === null)
+    check('group heads are larger, blinking and coloured per group', (() => {
+      const heads = ['waiting', 'running', 'unread'].map(kind => group(kind).querySelector('.dws-followGroupHead'))
+      const sizes = heads.map(h => parseFloat(getComputedStyle(h).fontSize))
+      const anims = heads.map(h => getComputedStyle(h).animationName)
+      const colors = heads.map(h => getComputedStyle(h).color)
+      return heads.every(h => h !== null) && sizes.every(size => size >= 13) && anims.every(name => name.indexOf('dws-follow-blink') >= 0) && new Set(colors).size === 3
+    })())
+    check('follow item lists project on the left and session on the right', (() => {
+      const it = item('s-run')
+      const project = it.querySelector('.dws-followProject')
+      const title = it.querySelector('.dws-followItemTitle')
+      return project !== null && project.textContent === 'DSH 插件' && title !== null && title.textContent === '整理关注区交互'
+        && (project.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+        && project.getBoundingClientRect().right <= title.getBoundingClientRect().left + 0.5
+        && project.getBoundingClientRect().top >= it.getBoundingClientRect().top - 0.5
+    })())
+    check('follow item text is white and readable on its dark project-tinted row', (() => {
+      const it = item('s-run')
+      const project = it.querySelector('.dws-followProject')
+      const title = it.querySelector('.dws-followItemTitle')
+      const bg = getComputedStyle(it).backgroundColor
+      return getComputedStyle(project).color === 'rgb(255, 255, 255)'
+        && getComputedStyle(title).color === 'rgb(255, 255, 255)'
+        && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent'
+        && whiteContrast(bg) >= 4.5
+    })(), getComputedStyle(item('s-run').querySelector('.dws-followItemTitle')).color + ' on ' + getComputedStyle(item('s-run')).backgroundColor + ' contrast=' + whiteContrast(getComputedStyle(item('s-run')).backgroundColor).toFixed(1))
+    check('follow panel is sticky at the top of the scrolling list', (() => {
+      const cs = getComputedStyle(panel())
+      const before = listArea.style.maxHeight
+      listArea.style.maxHeight = '180px'
+      listArea.scrollTop = 170
+      const listTop = listArea.getBoundingClientRect().top
+      const panelTop = panel().getBoundingClientRect().top
+      const stuck = Math.abs(panelTop - listTop) <= 1 && panel().getBoundingClientRect().bottom > listTop
+      listArea.scrollTop = 0
+      listArea.style.maxHeight = before
+      return cs.position === 'sticky' && cs.top === '0px' && stuck
+    })(), 'scrollTop=' + listArea.scrollTop)
+    check('stored ids auto-followed', ['s-run', 's-wait', 's-unread', 's-approval', 's-plan'].every(id => storedIds().indexOf(id) >= 0), JSON.stringify(storedIds()))
+
+    /* 2) click followed unread -> host opens + marks read; stays as current */
+    item('s-unread').click()
+    await tick(120)
+    check('click opened session via uiWorkspace.openSession', state.openCalls.length === 1 && state.openCalls[0] === 's-unread')
+    check('opened session now selected', rowById['s-unread'].getAttribute('aria-selected') === 'true')
+    check('unread group gone (read on open)', group('unread') === null)
+    check('opened session retained as current', item('s-unread') !== null && item('s-unread').getAttribute('data-dws-follow-kind') === 'current' && item('s-unread').classList.contains('dws-followActive'))
+    check('still waiting/running groups', group('waiting') !== null && group('running') !== null && item('s-run') !== null && item('s-wait') !== null)
+
+    /* 3) switch to another conversation -> current row leaves followed area */
+    rowById['s-idle'].click()
+    await tick(120)
+    check('switched to s-idle', rowById['s-idle'].getAttribute('aria-selected') === 'true')
+    check('s-unread removed after switching away', item('s-unread') === null && group('current') === null, JSON.stringify(groupNames()))
+    check('s-unread pruned from storage', storedIds().indexOf('s-unread') < 0, JSON.stringify(storedIds()))
+    check('other attention rows remain', item('s-run') !== null && item('s-wait') !== null && item('s-approval') !== null && item('s-plan') !== null)
+
+    /* 4) new attention on a previously dropped session re-adds it */
+    state.statuses['s-unread'] = { running: true, pendingInteraction: null, completionUnread: false }
+    publishStatuses()
+    publishSessions()
+    await tick(120)
+    check('s-unread re-added under running after new activity', item('s-unread') !== null && item('s-unread').getAttribute('data-dws-follow-kind') === 'running' && storedIds().indexOf('s-unread') >= 0)
+
+    /* 5) running followed conversation becomes active; when it finishes while selected -> current; switching away drops it */
+    item('s-run').click()
+    await tick(120)
+    check('clicked running conversation becomes active', item('s-run').classList.contains('dws-followActive') && item('s-run').getAttribute('data-dws-follow-kind') === 'running')
+    state.statuses['s-run'] = { running: false, pendingInteraction: null, completionUnread: false }
+    publishStatuses()
+    publishSessions()
+    await tick(120)
+    check('finished while selected -> current group', item('s-run') !== null && item('s-run').getAttribute('data-dws-follow-kind') === 'current' && group('running') !== null && group('running').querySelector('[data-dws-follow-session="s-run"]') === null, JSON.stringify(groupNames()))
+    rowById['s-idle'].click()
+    await tick(120)
+    check('finished conversation dropped after switching away', item('s-run') === null && storedIds().indexOf('s-run') < 0, JSON.stringify(groupNames()))
+    check('no per-project running panel after all state changes', document.querySelector('[data-dws-running-panel]') === null && document.querySelector('[data-dws-running-session]') === null)
+
+    /* 6) collapse toggle persists */
+    panel().querySelector('[data-dws-follow-toggle]').click()
+    await tick(100)
+    check('collapsed attribute set', panel().getAttribute('data-dws-follow-collapsed') === '1' && panel().querySelector('[data-dws-follow-toggle]').getAttribute('aria-expanded') === 'false')
+    check('collapsed stored', window.localStorage.getItem('dsh-workspace-decor.v1.follow.collapsed') === '1')
+    panel().querySelector('[data-dws-follow-toggle]').click()
+    await tick(100)
+    check('expanded again', panel().getAttribute('data-dws-follow-collapsed') === '0' && window.localStorage.getItem('dsh-workspace-decor.v1.follow.collapsed') === '0')
+
+    /* 7) the panel stays opaque when sidebar/theme tokens are translucent (wallpaper) */
+    const sidebarEl = document.querySelector('.xb_sidebar')
+    const htmlEl = document.documentElement
+    const bodyEl = document.body
+    sidebarEl.style.setProperty('--dsw-specific-sidebar-fill', 'rgba(255,255,255,0.15)')
+    htmlEl.style.setProperty('--dsw-alias-bg-base', 'transparent')
+    htmlEl.style.backgroundColor = 'transparent'
+    bodyEl.style.backgroundColor = 'transparent'
+    selectSession(state.selected)
+    await tick(110)
+    const surfaceOpaque = () => {
+      const bg = getComputedStyle(panel()).backgroundColor
+      return /^rgb\(/.test(bg) && bg.indexOf('rgba') < 0
+    }
+    check('panel surface is opaque with translucent sidebar token (light)', surfaceOpaque() && panel().style.getPropertyValue('--dws-follow-bg').trim().indexOf('rgb(') === 0,
+      getComputedStyle(panel()).backgroundColor + ' / sidebar=' + getComputedStyle(sidebarEl).backgroundColor)
+    bodyEl.setAttribute('data-ds-dark-theme', '')
+    selectSession(state.selected)
+    await tick(110)
+    const darkSurface = panel().style.getPropertyValue('--dws-follow-bg').trim()
+    const darkParts = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(darkSurface)
+    check('panel surface is opaque and dark-tinted in dark theme', surfaceOpaque() && darkParts !== null && Number(darkParts[1]) + Number(darkParts[2]) + Number(darkParts[3]) < 300,
+      getComputedStyle(panel()).backgroundColor + ' / ' + darkSurface)
+    bodyEl.removeAttribute('data-ds-dark-theme')
+    sidebarEl.style.removeProperty('--dsw-specific-sidebar-fill')
+    htmlEl.style.removeProperty('--dsw-alias-bg-base')
+    htmlEl.style.removeProperty('background-color')
+    bodyEl.style.removeProperty('background-color')
+    selectSession(state.selected)
+    await tick(110)
+    check('panel surface returns to light opaque colour when theme tokens are restored', surfaceOpaque() && (() => {
+      const parts = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(panel().style.getPropertyValue('--dws-follow-bg').trim())
+      return parts !== null && Number(parts[1]) + Number(parts[2]) + Number(parts[3]) > 600
+    })(), panel().style.getPropertyValue('--dws-follow-bg'))
+    bodyEl.setAttribute('data-ds-dark-theme', '')
+    selectSession(state.selected)
+    await tick(110)
+    check('follow item text stays white and readable in the dark theme', (() => {
+      const it = item('s-wait')
+      const project = it.querySelector('.dws-followProject')
+      const title = it.querySelector('.dws-followItemTitle')
+      const bg = getComputedStyle(it).backgroundColor
+      return getComputedStyle(project).color === 'rgb(255, 255, 255)'
+        && getComputedStyle(title).color === 'rgb(255, 255, 255)'
+        && whiteContrast(bg) >= 4.5
+    })(), getComputedStyle(item('s-wait')).backgroundColor + ' contrast=' + whiteContrast(getComputedStyle(item('s-wait')).backgroundColor).toFixed(1))
+    bodyEl.removeAttribute('data-ds-dark-theme')
+    selectSession(state.selected)
+    await tick(110)
+
+    /* 8) per-group colours: palette opens inside the panel, applies live and persists */
+    const paletteBtn = panel().querySelector('[data-dws-follow-palette]')
+    check('palette toggle sits in the header and starts closed', paletteBtn !== null && paletteBtn.parentElement.className === 'dws-followHeadRow'
+      && panel().querySelector('[data-dws-follow-palette-panel]') === null && paletteBtn.getAttribute('aria-expanded') === 'false')
+    paletteBtn.click()
+    await tick(110)
+    check('palette opens inside the panel with four group rows, presets and controls', (() => {
+      const rows = Array.from(panel().querySelectorAll('[data-dws-follow-color-row]'))
+      const palettePanel = panel().querySelector('[data-dws-follow-palette-panel]')
+      return palettePanel !== null && palettePanel.parentElement === panel()
+        && panel().querySelector('[data-dws-follow-toggle]').getAttribute('aria-expanded') === 'true'
+        && rows.length === 4
+        && rows.map(r => r.getAttribute('data-dws-follow-color-row')).join(',') === 'waiting,running,unread,current'
+        && rows.every(r => r.querySelectorAll('[data-dws-follow-swatch]').length === 12
+          && r.querySelector('[data-dws-follow-color-input]') !== null
+          && r.querySelector('[data-dws-follow-color-reset]') !== null)
+    })())
+    const headColorOf = (kind) => {
+      const g = group(kind)
+      const h = g === null ? null : g.querySelector('.dws-followGroupHead')
+      return h === null ? '' : getComputedStyle(h).color
+    }
+    const tagColorOf = (id) => {
+      const it = item(id)
+      const tag = it === null ? null : it.querySelector('.dws-followTag')
+      return tag === null ? '' : getComputedStyle(tag).color
+    }
+    panel().querySelector('[data-dws-follow-swatch="waiting"][data-dws-follow-color="#FA5252"]').click()
+    await tick(120)
+    check('preset pick recolours waiting heading, dots, tag and animation together',
+      headColorOf('waiting') === 'rgb(250, 82, 82)'
+        && getComputedStyle(group('waiting').querySelector('.dws-followGroupIcon')).color === 'rgb(250, 82, 82)'
+        && getComputedStyle(item('s-wait').querySelector('.dws-followItemDot')).backgroundColor === 'rgb(250, 82, 82)'
+        && tagColorOf('s-wait') === 'rgb(250, 82, 82)'
+        && getComputedStyle(group('waiting').querySelector('.dws-followGroupHead')).animationName.indexOf('dws-follow-blink') >= 0
+        && group('waiting').style.getPropertyValue('--dws-follow-accent').trim() === '#fa5252',
+      headColorOf('waiting') + ' / ' + tagColorOf('s-wait'))
+    check('changing a group colour leaves project colours and other groups alone', (() => {
+      const project = getComputedStyle(item('s-wait').querySelector('.dws-followProject')).color
+      return project === 'rgb(255, 255, 255)'
+        && group('running').style.getPropertyValue('--dws-follow-accent').trim().toLowerCase() === '#4c8dff'
+        && JSON.parse(window.localStorage.getItem('dsh-workspace-decor.v1.follow.colors') || '{}').waiting === '#fa5252'
+        && panel().querySelector('[data-dws-follow-swatch="waiting"][data-dws-follow-color="#FA5252"]').getAttribute('aria-pressed') === 'true'
+        && panel().querySelector('[data-dws-follow-swatch="waiting"][data-dws-follow-color="#E8A317"]').getAttribute('aria-pressed') === 'false'
+        && panel().querySelector('[data-dws-follow-color-reset="waiting"]').disabled === false
+    })(), getComputedStyle(item('s-wait').querySelector('.dws-followProject')).color)
+    const runningInput = panel().querySelector('[data-dws-follow-color-input="running"]')
+    runningInput.value = '#00c2ff'
+    runningInput.dispatchEvent(new Event('input', { bubbles: true }))
+    await tick(120)
+    check('custom colour picked for running applies to its heading live', headColorOf('running') === 'rgb(0, 194, 255)'
+      && group('running').style.getPropertyValue('--dws-follow-accent').trim() === '#00c2ff'
+      && panel().querySelector('[data-dws-follow-color-input="running"]') !== null, headColorOf('running'))
+    const unreadInput = panel().querySelector('[data-dws-follow-color-input="unread"]')
+    unreadInput.value = '#BE4BDB'
+    unreadInput.dispatchEvent(new Event('change', { bubbles: true }))
+    await tick(120)
+    check('custom colour for a group without rows is kept in the palette and storage', (() => {
+      const saved = JSON.parse(window.localStorage.getItem('dsh-workspace-decor.v1.follow.colors') || '{}')
+      const row = panel().querySelector('[data-dws-follow-color-row="unread"]')
+      return saved.waiting === '#fa5252' && saved.running === '#00c2ff' && saved.unread === '#be4bdb'
+        && row.style.getPropertyValue('--dws-follow-accent').trim() === '#be4bdb'
+        && panel().querySelector('[data-dws-follow-palette-panel]') !== null
+        && headColorOf('waiting') === 'rgb(250, 82, 82)'
+    })(), window.localStorage.getItem('dsh-workspace-decor.v1.follow.colors'))
+    panel().querySelector('[data-dws-follow-color-reset="waiting"]').click()
+    await tick(120)
+    check('reset restores the default colour for that group only', headColorOf('waiting') === 'rgb(232, 163, 23)'
+      && group('waiting').style.getPropertyValue('--dws-follow-accent').trim().toLowerCase() === '#e8a317'
+      && group('running').style.getPropertyValue('--dws-follow-accent').trim() === '#00c2ff'
+      && JSON.parse(window.localStorage.getItem('dsh-workspace-decor.v1.follow.colors') || '{}').waiting === undefined
+      && panel().querySelector('[data-dws-follow-color-reset="waiting"]').disabled === true, headColorOf('waiting'))
+
+    /* 9) state cards: independent tinted cards, icons, neutral current card at the bottom */
+    check('state groups render as independent tinted cards with group icons', (() => {
+      const body = panel().querySelector('.dws-followBody')
+      const gap = parseFloat(getComputedStyle(body).rowGap || getComputedStyle(body).gap)
+      const waiting = group('waiting')
+      const running = group('running')
+      const ws = getComputedStyle(waiting)
+      const rs = getComputedStyle(running)
+      const iconOf = (g) => { const i = g.querySelector('.dws-followGroupIcon'); return i === null ? '' : i.textContent }
+      return gap >= 6
+        && ws.borderRadius !== '0px' && rs.borderRadius !== '0px'
+        && ws.backgroundColor !== rs.backgroundColor
+        && ws.boxShadow.indexOf('3px') >= 0 && rs.boxShadow.indexOf('3px') >= 0
+        && iconOf(waiting) === '⏳' && iconOf(running) === '◐'
+    })(), 'gap=' + getComputedStyle(panel().querySelector('.dws-followBody')).rowGap + ' bg=' + getComputedStyle(group('waiting')).backgroundColor)
+    state.statuses['s-wait'] = { running: false, pendingInteraction: null, completionUnread: false }
+    publishStatuses()
+    selectSession('s-wait')
+    await tick(140)
+    check('current session is kept as a neutral card at the bottom', (() => {
+      const cur = group('current')
+      if (cur === null) return false
+      const kids = Array.from(panel().querySelectorAll('.dws-followBody > *'))
+      const last = kids[kids.length - 1]
+      const prev = cur.previousElementSibling
+      return item('s-wait') !== null && item('s-wait').getAttribute('data-dws-follow-kind') === 'current'
+        && last === cur && prev !== null && prev.className === 'dws-followDivider'
+        && getComputedStyle(cur).backgroundColor !== getComputedStyle(group('waiting')).backgroundColor
+        && cur.querySelector('.dws-followGroupIcon').textContent === '▸'
+    })(), JSON.stringify(groupNames()))
+    check('current card does not blink and ends without a waiting tag', (() => {
+      const cur = group('current')
+      const head = cur.querySelector('.dws-followGroupHead')
+      const it = item('s-wait')
+      return getComputedStyle(head).animationName === 'none'
+        && it.querySelector('.dws-followTag') === null
+        && getComputedStyle(cur).boxShadow.indexOf('3px') < 0
+    })())
+
+    /* 10) fireworks inside every unread item (only while unread) */
+    state.statuses['s-plan'] = { running: false, pendingInteraction: null, completionUnread: true }
+    publishStatuses()
+    await tick(140)
+    const unreadItem = item('s-plan')
+    const fireworksCanvas = unreadItem === null ? null : unreadItem.querySelector('canvas[data-dws-follow-fireworks]')
+    check('unread group shows the ✦ icon, its own card and the fireworks canvas only on unread items', (() => {
+      const unreadGroup = group('unread')
+      if (unreadGroup === null || unreadItem === null) return false
+      const others = ['s-approval', 's-unread', 's-wait'].every(id => {
+        const it = item(id)
+        return it !== null && it.querySelector('[data-dws-follow-fireworks]') === null
+      })
+      return unreadGroup.querySelector('.dws-followGroupIcon').textContent === '✦'
+        && getComputedStyle(unreadGroup).backgroundColor !== getComputedStyle(group('waiting')).backgroundColor
+        && fireworksCanvas !== null && unreadItem.firstElementChild === fireworksCanvas
+        && others && JSON.stringify(groupNames()) === JSON.stringify(['waiting', 'running', 'unread', 'current'])
+    })(), JSON.stringify(groupNames()))
+    check('fireworks canvas is pointer-transparent and painted behind the item text', (() => {
+      if (fireworksCanvas === null) return false
+      const cs = getComputedStyle(fireworksCanvas)
+      const title = unreadItem.querySelector('.dws-followItemTitle')
+      const dot = unreadItem.querySelector('.dws-followItemDot')
+      return cs.pointerEvents === 'none' && cs.position === 'absolute' && cs.zIndex === '0'
+        && Number(getComputedStyle(title).zIndex) >= 1 && Number(getComputedStyle(dot).zIndex) >= 1
+    })())
+    const fireworksPixels = () => {
+      if (fireworksCanvas === null) return 0
+      try {
+        const ctx2d = fireworksCanvas.getContext('2d')
+        const data = ctx2d.getImageData(0, 0, fireworksCanvas.width, fireworksCanvas.height).data
+        let sum = 0
+        for (let i = 3; i < data.length; i += 4) sum += data[i]
+        return sum
+      } catch (error) { return -1 }
+    }
+    await tick(240)
+    const frameA = fireworksPixels()
+    await tick(150)
+    const frameB = fireworksPixels()
+    check('fireworks keep bursting inside the unread item', frameA > 0 && frameB > 0 && frameA !== frameB, frameA + ' -> ' + frameB)
+    unreadItem.click()
+    await tick(180)
+    check('clicking the unread item reads it and removes the fireworks canvas', item('s-plan') !== null && item('s-plan').getAttribute('data-dws-follow-kind') === 'current'
+      && group('unread') === null && document.querySelectorAll('[data-dws-follow-fireworks]').length === 0
+      && state.openCalls.indexOf('s-plan') >= 0, JSON.stringify(groupNames()))
+    const frozenA = fireworksPixels()
+    await tick(200)
+    const frozenB = fireworksPixels()
+    check('removed fireworks canvas stops drawing', frozenA === frozenB, frozenA + ' -> ' + frozenB)
+
+    /* 11) reload with localStorage kept: stored colours must come back on a fresh load */
+    const failed = results.filter(r => !r.ok)
+    window.__testResults = results
+    const firstSummary = failed.length === 0 ? 'ALL PASS (' + results.length + ')' : 'FAILED ' + failed.length + ' of ' + results.length + ': ' + failed.map(f => f.name).join(' | ')
+    try { window.sessionStorage.setItem('dws-follow-first-run', JSON.stringify(results)) } catch (error) { /* keep going */ }
+    location.hash = '#keep=' + encodeURIComponent(firstSummary)
+    location.reload()
+  })().catch(error => {
+    window.__testSummary = 'ERROR ' + (error && error.stack ? error.stack : error)
+    out.innerHTML = '<div class="fail"><b>ERROR</b> ' + (error && error.stack ? error.stack : error) + '</div>' + out.innerHTML
+  })
+</script>
+</body>
+</html>

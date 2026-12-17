@@ -1,6 +1,6 @@
 {
   "name": "dsh-workspace-decor",
-  "version": "0.9.2",
+  "version": "0.10.0",
   "type": "module",
   "scripts": {
     "check:client-id": "node scripts/check-client-id.mjs",

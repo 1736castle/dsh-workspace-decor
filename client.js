@@ -22,18 +22,116 @@ window.__ModuleLoader__.load({
     )
     const COLORS = [
       { id: 'blue', value: '#4C8DFF' },
+      { id: 'sky', value: '#4DABF7' },
       { id: 'cyan', value: '#22B8CF' },
       { id: 'teal', value: '#12B886' },
+      { id: 'mint', value: '#38D9A9' },
       { id: 'green', value: '#37B24D' },
+      { id: 'forest', value: '#2B8A3E' },
       { id: 'lime', value: '#74B816' },
+      { id: 'olive', value: '#94A82E' },
+      { id: 'yellow', value: '#FCC419' },
       { id: 'amber', value: '#F59F00' },
+      { id: 'gold', value: '#D9A441' },
       { id: 'orange', value: '#F76707' },
+      { id: 'peach', value: '#FF922B' },
+      { id: 'coral', value: '#FF6B6B' },
       { id: 'red', value: '#F03E3E' },
+      { id: 'crimson', value: '#C92A2A' },
+      { id: 'rose', value: '#F06595' },
       { id: 'pink', value: '#E64980' },
+      { id: 'magenta', value: '#D6336C' },
       { id: 'grape', value: '#AE3EC9' },
+      { id: 'plum', value: '#9C36B5' },
       { id: 'violet', value: '#7950F2' },
+      { id: 'indigo', value: '#5F3DC4' },
+      { id: 'navy', value: '#364FC7' },
+      { id: 'steel', value: '#4A6FA5' },
+      { id: 'brown', value: '#A9744F' },
+      { id: 'sand', value: '#C2A878' },
       { id: 'slate', value: '#868E96' },
+      { id: 'charcoal', value: '#495057' },
     ]
+    function normalizeHex(value) {
+      let text = String(value === null || value === undefined ? '' : value).trim().replace(/^#/, '')
+      if (/^[0-9a-fA-F]{3}$/.test(text)) text = text.split('').map(char => char + char).join('')
+      if (!/^[0-9a-fA-F]{6}$/.test(text)) return null
+      return '#' + text.toUpperCase()
+    }
+    function mixHex(from, to, amount) {
+      const parse = hex => [1, 3, 5].map(index => parseInt(hex.slice(index, index + 2), 16))
+      const a = parse(from)
+      const b = parse(to)
+      const channels = a.map((channel, index) => Math.round(channel + (b[index] - channel) * amount))
+      return '#' + channels.map(channel => {
+        const text = Math.max(0, Math.min(255, channel)).toString(16)
+        return text.length === 1 ? '0' + text : text
+      }).join('')
+    }
+    function readableTextColor(color) {
+      const dark = isDarkTheme()
+      const target = dark ? '#ffffff' : '#000000'
+      const threshold = dark ? 0.64 : 0.38
+      let result = color
+      for (let step = 1; step <= 20; step += 1) {
+        result = mixHex(color, target, step / 20)
+        const light = luminanceOf(result)
+        if (dark ? light >= threshold : light <= threshold) break
+      }
+      return result
+    }
+    function workspaceItemTitle(item) {
+      if (item === null || item === undefined) return ''
+      if (typeof item.title === 'string' && item.title !== '') return item.title
+      return baseNameOf(item.path || '') || (typeof item.workspaceId === 'string' ? item.workspaceId : '')
+    }
+    function workspaceTreeOf(workspaces, sortByTitle = false) {
+      const items = Array.isArray(workspaces)
+        ? workspaces.filter(item => item !== null && item !== undefined && typeof item.workspaceId === 'string' && item.workspaceId !== '')
+        : []
+      const map = new Map()
+      const nodes = []
+      for (const item of items) {
+        if (map.has(item.workspaceId)) continue
+        const node = { id: item.workspaceId, item, title: workspaceItemTitle(item), path: typeof item.path === 'string' ? normalizePath(item.path) : '', children: [], parent: null }
+        map.set(node.id, node)
+        nodes.push(node)
+      }
+      const roots = []
+      for (const node of nodes) {
+        let best = null
+        let bestLength = -1
+        if (node.path !== '') {
+          const lower = node.path.toLowerCase()
+          for (const candidate of nodes) {
+            if (candidate === node || candidate.path === '') continue
+            const base = candidate.path.toLowerCase()
+            if (node.path.length <= candidate.path.length) continue
+            if (!lower.startsWith(base + '/')) continue
+            if (base.length > bestLength) {
+              best = candidate
+              bestLength = base.length
+            }
+          }
+        }
+        if (best !== null) {
+          node.parent = best.id
+          best.children.push(node)
+        } else {
+          roots.push(node)
+        }
+      }
+      const byTitle = (a, b) => a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: 'base' })
+      const order = []
+      const walk = (node) => {
+        if (sortByTitle) node.children.sort(byTitle)
+        order.push(node.item)
+        for (const child of node.children) walk(child)
+      }
+      if (sortByTitle) roots.sort(byTitle)
+      for (const root of roots) walk(root)
+      return { roots, order, map }
+    }
     function hashOf(value) {
       let hash = 0
       for (let index = 0; index < value.length; index++) hash = (hash * 31 + value.charCodeAt(index)) % 0x7fffffff
@@ -63,14 +161,137 @@ window.__ModuleLoader__.load({
     function autoColorFor(workspaceId) {
       return hslToHex(hashOf(String(workspaceId)) % 360, 70, 50)
     }
-    function effectiveEntry(workspaceId) {
+    let parentCacheKey = null
+    let parentCacheMap = new Map()
+    function parentWorkspaceIdOf(workspaceId) {
+      const items = workspaceItems()
+      const key = items.map(item => String(item && item.workspaceId || '') + '\u0000' + String(item && item.path || '')).join('\u0001')
+      if (key !== parentCacheKey) {
+        parentCacheKey = key
+        const tree = workspaceTreeOf(items, false)
+        const map = new Map()
+        for (const [id, node] of tree.map) {
+          if (node.parent !== null) map.set(id, node.parent)
+        }
+        parentCacheMap = map
+      }
+      return parentCacheMap.has(workspaceId) ? parentCacheMap.get(workspaceId) : null
+    }
+    function effectiveEntry(workspaceId, trail) {
       const stored = entryOf(workspaceId)
       const explicit = typeof stored.color === 'string' && stored.color !== '' ? stored.color : null
-      return {
+      const inheritBg = stored.inheritBg === true
+      const inheritText = stored.inheritText === true
+      const result = {
         icon: typeof stored.icon === 'string' && stored.icon !== '' ? stored.icon : null,
         color: explicit !== null ? explicit : autoColorFor(workspaceId),
         auto: explicit === null,
+        textColor: typeof stored.textColor === 'string' && stored.textColor !== '' ? stored.textColor : null,
+        inheritBg,
+        inheritText,
+        parentId: parentWorkspaceIdOf(workspaceId),
       }
+      if ((inheritBg || inheritText) && result.parentId !== null) {
+        const seen = trail instanceof Set ? trail : new Set()
+        if (!seen.has(workspaceId)) {
+          seen.add(workspaceId)
+          if (!seen.has(result.parentId)) {
+            const parent = effectiveEntry(result.parentId, seen)
+            if (inheritBg) {
+              result.color = parent.color
+              result.auto = parent.auto
+            }
+            if (inheritText) result.textColor = parent.textColor
+          }
+        }
+      }
+      return result
+    }
+    /* Host services are looked up lazily: the plugin only needs them once the
+     * sub-workspace dialog is actually opened. */
+    let runtime = null
+    function serviceOf(name) {
+      try { return runtime !== null && runtime.ctx ? runtime.ctx.get(name) : null } catch (error) { return null }
+    }
+    function workspaceItems() {
+      const service = serviceOf('workspaces')
+      const store = service === null || service === undefined ? null : service.list
+      const snapshot = store !== null && store !== undefined && typeof store.getSnapshot === 'function' ? store.getSnapshot() : null
+      return snapshot !== null && snapshot !== undefined && Array.isArray(snapshot.items) ? snapshot.items : []
+    }
+    async function autoSortWorkspaces() {
+      const service = serviceOf('workspaces')
+      if (service === null || service === undefined || typeof service.insertBefore !== 'function') {
+        throw new Error(translate('sub.noService'))
+      }
+      const items = workspaceItems()
+      if (items.length < 2) return items.length
+      const tree = workspaceTreeOf(items, true)
+      const order = tree.order.map(item => item.workspaceId)
+      const working = items.map(item => item.workspaceId)
+      for (let index = 0; index < order.length; index += 1) {
+        const target = order[index]
+        if (working[index] === target) continue
+        const from = working.indexOf(target)
+        if (from < 0) continue
+        const anchor = working[index]
+        if (anchor === undefined || anchor === target) await service.insertBefore(target)
+        else await service.insertBefore(target, anchor)
+        working.splice(from, 1)
+        if (anchor === undefined) working.push(target)
+        else working.splice(index, 0, target)
+      }
+      return order.length
+    }
+    function autoColorPatches(items) {
+      const patches = {}
+      for (const item of items) {
+        if (item === null || item === undefined || typeof item.workspaceId !== 'string' || item.workspaceId === '') continue
+        const color = autoColorFor(item.workspaceId)
+        patches[item.workspaceId] = { color, textColor: readableTextColor(color), inheritBg: null, inheritText: null }
+      }
+      return patches
+    }
+    function errorText(error) {
+      if (error === null || error === undefined) return translate('sub.failed')
+      if (typeof error === 'string') return error
+      if (typeof error.message === 'string' && error.message !== '') return error.message
+      if (typeof error.code === 'string') return error.code
+      try { return JSON.stringify(error) } catch (other) { return translate('sub.failed') }
+    }
+    function childNameKey(name) {
+      if (name === '') return 'sub.nameRequired'
+      if (name === '.' || name === '..') return 'sub.nameInvalid'
+      if (/[\\/:*?"<>|]/.test(name)) return 'sub.nameChars'
+      if (/[. ]$/.test(name)) return 'sub.nameTrailing'
+      return null
+    }
+    function baseNameOf(path) {
+      const parts = String(path).replace(/\\/g, '/').replace(/\/+$/, '').split('/')
+      return parts.length === 0 ? '' : parts[parts.length - 1]
+    }
+    function normalizePath(value) {
+      return String(value).replace(/\\/g, '/').replace(/\/+$/, '')
+    }
+    function childrenOfWorkspace(workspaces, parentId, parentPath) {
+      const items = Array.isArray(workspaces) ? workspaces : []
+      const parent = items.find(item => item !== null && item !== undefined && item.workspaceId === parentId) || null
+      const rawPath = typeof parentPath === 'string' && parentPath !== '' ? parentPath : (parent !== null && typeof parent.path === 'string' ? parent.path : '')
+      if (typeof rawPath !== 'string' || rawPath === '') return { parent, path: null, children: [], base: null }
+      const base = normalizePath(rawPath)
+      const baseLower = base.toLowerCase()
+      const children = []
+      for (const item of items) {
+        if (item === null || item === undefined || item.workspaceId === parentId || typeof item.path !== 'string') continue
+        const candidate = normalizePath(item.path)
+        if (candidate.length <= base.length) continue
+        if (candidate.toLowerCase().startsWith(baseLower + '/')) {
+          const depth = Math.max(0, candidate.split('/').length - base.split('/').length - 1)
+          children.push({ item, depth })
+        }
+      }
+      children.sort((a, b) => String(a.item.path).localeCompare(String(b.item.path)))
+      return { parent, path: rawPath, children, base }
     }
     /* The same percentage reads stronger on white than on near-black, so the
      * tint is lighter in the light palette. */
@@ -98,9 +319,18 @@ window.__ModuleLoader__.load({
       '.dws-cell:hover{background:var(--dsw-alias-bg-l3,rgba(128,128,128,.2));}',
       '.dws-cell[aria-pressed=true]{border-color:var(--dws-accent,#4C8DFF);',
       'background:var(--dws-accent-soft,rgba(76,141,255,.18));}',
-      '.dws-cells{margin:0;padding:0;display:grid;grid-template-columns:repeat(6,1fr);gap:8px;}',
+      '.dws-cells{margin:0;padding:0;display:grid;grid-template-columns:repeat(10,1fr);gap:6px;}',
       '.dws-dot{width:100%;height:28px;border-radius:8px;border:1px solid transparent;cursor:pointer;padding:0;}',
       '.dws-dot[aria-pressed=true]{outline:2px solid currentColor;outline-offset:2px;}',
+      '.dws-custom{display:flex;align-items:center;gap:6px;}',
+      '.dws-colorPicker{width:32px;height:30px;padding:2px;border-radius:8px;cursor:pointer;box-sizing:border-box;',
+      'border:1px solid var(--dsw-alias-border-l3,rgba(128,128,128,.35));background:transparent;}',
+      '.dws-customInput{height:30px;flex:1 1 90px;min-width:0;border-radius:8px;padding:0 9px;font:inherit;font-size:12px;',
+      'color:inherit;background:var(--dsw-alias-bg-l2,rgba(128,128,128,.12));',
+      'border:1px solid var(--dsw-alias-border-l3,rgba(128,128,128,.35));box-sizing:border-box;}',
+      '.dws-customInput[aria-invalid=true]{border-color:#F03E3E;}',
+      '.dws-tools{display:flex;flex-wrap:wrap;gap:8px;}',
+      '.dws-tools .dws-btn{flex:1 1 auto;}',
       '.dws-preview{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:10px;',
       'background:var(--dsw-alias-bg-l1,rgba(128,128,128,.08));}',
       '.dws-previewBadge{width:22px;height:22px;border-radius:6px;display:flex;align-items:center;',
@@ -128,6 +358,8 @@ window.__ModuleLoader__.load({
       '[data-dws-row]:hover [data-dws-glyph]{display:inline-flex!important;}',
       '[data-dws-row][aria-expanded="false"] [data-dws-glyph]::before{opacity:.55;}',
       '[data-dws-glyph]{cursor:pointer;}',
+      /* title text colour: only the project row title itself ---------------- */
+      '[data-dws-text] [class*="_title"]{color:var(--dws-title,inherit);}',
       /* workspace picker: the project colour also marks the picker entries ----- */
       '.dws-menuDot{width:7px;height:7px;border-radius:50%;flex:0 0 auto;margin-right:1px;',
       'background:var(--dws-accent,#4C8DFF);box-shadow:0 0 0 1.5px var(--dws-accent-soft,rgba(76,141,255,.18));}',
@@ -162,7 +394,12 @@ window.__ModuleLoader__.load({
       'color:var(--dsw-alias-label-primary,#e6e6e6);',
       'font-size:12px;box-shadow:0 14px 34px rgba(0,0,0,.34);',
       '-webkit-app-region:no-drag;}',
-      '.dws-switcherHead{padding:4px 8px 6px;font-size:11px;opacity:.62;}',
+      '.dws-switcherHead{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 8px 6px;font-size:11px;opacity:.62;}',
+      '.dws-switcherSort{width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;',
+      'padding:0;border:0;border-radius:6px;background:transparent;color:inherit;cursor:pointer;font:inherit;font-size:13px;',
+      'line-height:1;opacity:1;-webkit-app-region:no-drag;}',
+      '.dws-switcherSort:hover{background:var(--dws-hover,rgba(128,128,128,.15));}',
+      '.dws-switcherSort:focus-visible{outline:2px solid var(--dws-accent-line,rgba(76,141,255,.5));outline-offset:1px;}',
       '.dws-switcherList{display:flex;flex-direction:column;gap:2px;',
       'max-height:min(52vh,320px);overflow-y:auto;',
       /* The host scrollbar would otherwise punch the platform chrome through this
@@ -187,8 +424,17 @@ window.__ModuleLoader__.load({
       'box-shadow:inset 3px 0 0 0 var(--dws-accent,transparent),inset 0 0 0 1px var(--dws-accent-line,transparent);}',
       /* Picking next to the row: the row opens the latest conversation, the ＋
        * button next to it starts a new one in the same project. */
-      '.dws-switcherRow{display:flex;align-items:stretch;gap:4px;}',
+      '.dws-switcherRow{display:flex;align-items:stretch;gap:4px;padding-left:calc(var(--dws-depth,0) * 14px);}',
       '.dws-switcherRow > .dws-switcherItem{flex:1 1 auto;width:auto;}',
+      '.dws-switcherToggle{flex:0 0 auto;width:22px;height:30px;display:flex;align-items:center;justify-content:center;',
+      'padding:0;border:0;border-radius:6px;background:transparent;color:inherit;opacity:.65;cursor:pointer;',
+      'font:inherit;font-size:11px;line-height:1;user-select:none;-webkit-app-region:no-drag;}',
+      '.dws-switcherToggle:hover{background:var(--dws-hover,rgba(128,128,128,.15));opacity:1;}',
+      '.dws-switcherToggle:focus-visible{outline:2px solid var(--dws-accent-line,rgba(76,141,255,.5));outline-offset:1px;}',
+      '.dws-switcherToggleEmpty{visibility:hidden;pointer-events:none;}',
+      '.dws-switcherChildren{display:flex;flex-direction:column;gap:2px;}',
+      '.dws-switcherChildren[hidden]{display:none;}',
+      '.dws-switcherNode{display:flex;flex-direction:column;gap:2px;}',
       '.dws-switcherNew{flex:0 0 auto;width:28px;display:flex;align-items:center;justify-content:center;',
       'padding:0;border:1px solid transparent;border-radius:8px;cursor:pointer;font:inherit;font-size:14px;',
       'line-height:1;color:var(--dws-accent,currentColor);background:var(--dws-item-bg,transparent);',
@@ -211,11 +457,123 @@ window.__ModuleLoader__.load({
       '[data-dws-group-active="1"]{box-shadow:inset 0 0 0 1px var(--dws-group-line,transparent);}',
       /* The selected session keeps the project colour instead of the neutral hover grey. */
       '[data-dws-group] [data-row-key^="session:"][class*="selected"]{background-color:var(--dws-group-select,transparent)!important;}',
+      /* followed conversations: the only pending area, pinned above the list ---- */
+      '.dws-followPanel{position:sticky;top:0;z-index:6;display:flex;flex-direction:column;gap:2px;min-width:0;',
+      'margin:0 0 6px;padding:6px 4px 7px;border-radius:10px;border:2px solid #ffffff;',
+      'background-color:var(--dws-follow-bg,#f7f8fa);',
+      'background-image:linear-gradient(var(--dsw-alias-bg-l1,rgba(128,128,128,.06)),var(--dsw-alias-bg-l1,rgba(128,128,128,.06)));',
+      'box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l1,rgba(128,128,128,.18)),0 0 0 2px rgba(0,0,0,.42),0 2px 10px rgba(0,0,0,.28);',
+      'box-sizing:border-box;isolation:isolate;}',
+      '.dws-followHeadRow{display:flex;align-items:center;gap:2px;min-width:0;}',
+      '.dws-followHead{display:flex;align-items:center;gap:6px;flex:1 1 auto;min-width:0;height:30px;padding:0 6px;',
+      'border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-primary,inherit);',
+      'font:inherit;font-size:13px;line-height:1.4;font-weight:700;text-align:left;cursor:pointer;box-sizing:border-box;}',
+      '.dws-followHead:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.1));}',
+      '.dws-followHead:focus-visible{outline:2px solid var(--dsw-alias-link,#4C8DFF);outline-offset:1px;}',
+      '.dws-followColorsBtn{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;',
+      'border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary,inherit);font:inherit;font-size:13px;line-height:1;',
+      'cursor:pointer;box-sizing:border-box;}',
+      '.dws-followColorsBtn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.1));}',
+      '.dws-followColorsBtn[aria-expanded="true"]{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12));',
+      'box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l2,rgba(128,128,128,.24));}',
+      '.dws-followColorsBtn:focus-visible{outline:2px solid var(--dsw-alias-link,#4C8DFF);outline-offset:1px;}',
+      '.dws-followStar{flex:0 0 auto;font-size:12px;line-height:1;color:#E8A317;}',
+      '.dws-followHeadTitle{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+      '.dws-followTotal{flex:0 0 auto;font-size:11px;line-height:1.5;padding:0 6px;border-radius:999px;',
+      'background:var(--dsw-alias-bg-l2,rgba(128,128,128,.14));font-weight:600;}',
+      '.dws-followChevron{flex:0 0 auto;font-size:10px;line-height:1;opacity:.55;transition:transform .15s ease;}',
+      '.dws-followPanel[data-dws-follow-collapsed="1"] .dws-followChevron{transform:rotate(-90deg);}',
+      '.dws-followPalette{display:flex;flex-direction:column;gap:5px;min-width:0;margin:4px 4px 2px;padding:7px 8px;border-radius:8px;',
+      'background:var(--dsw-alias-bg-l2,rgba(128,128,128,.1));box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l1,rgba(128,128,128,.16));}',
+      '.dws-followPanel[data-dws-follow-collapsed="1"] .dws-followPalette{display:none;}',
+      '.dws-followColorRow{display:flex;flex-direction:column;gap:4px;min-width:0;}',
+      '.dws-followColorTop{display:flex;align-items:center;gap:6px;min-width:0;}',
+      '.dws-followColorSwatches{display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-width:0;}',
+      '.dws-followColorLabel{flex:1 1 auto;min-width:0;font-size:12px;font-weight:600;line-height:1.4;overflow:hidden;text-overflow:ellipsis;',
+      'white-space:nowrap;color:var(--dws-follow-accent,inherit);}',
+      '.dws-followSwatch{flex:0 0 auto;width:14px;height:14px;padding:0;border:0;border-radius:50%;cursor:pointer;box-sizing:border-box;',
+      'background:var(--dws-swatch,#888);box-shadow:inset 0 0 0 1px rgba(0,0,0,.16);}',
+      '.dws-followSwatch[aria-pressed="true"]{box-shadow:0 0 0 2px var(--dws-swatch,#888),0 0 0 3px var(--dws-follow-bg,#fff);}',
+      '.dws-followSwatch:focus-visible{outline:2px solid var(--dsw-alias-link,#4C8DFF);outline-offset:2px;}',
+      '.dws-followColorInput{flex:0 0 auto;width:22px;height:18px;padding:0;border:0;border-radius:4px;background:transparent;cursor:pointer;box-sizing:border-box;}',
+      '.dws-followColorReset{flex:0 0 auto;margin-left:auto;height:20px;padding:0 6px;border:0;border-radius:5px;background:transparent;',
+      'color:var(--dsw-alias-label-secondary,inherit);font:inherit;font-size:11px;line-height:1;cursor:pointer;box-sizing:border-box;}',
+      '.dws-followColorReset:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.1));}',
+      '.dws-followColorReset:disabled{opacity:.4;cursor:default;}',
+      '.dws-followBody{display:flex;flex-direction:column;gap:7px;min-width:0;}',
+      '.dws-followPanel[data-dws-follow-collapsed="1"] .dws-followBody{display:none;}',
+      '.dws-followEmpty{font-size:12px;line-height:1.45;padding:2px 8px 4px;opacity:.6;}',
+      '.dws-followGroup{position:relative;display:flex;flex-direction:column;gap:2px;min-width:0;border-radius:9px;padding:1px 3px 4px;',
+      'box-sizing:border-box;background:color-mix(in srgb,var(--dws-follow-accent,#8B93A1) 8%,transparent);',
+      'box-shadow:inset 3px 0 0 var(--dws-follow-accent,#8B93A1),inset 0 0 0 1px color-mix(in srgb,var(--dws-follow-accent,#8B93A1) 32%,transparent);}',
+      '.dws-followGroup[data-dws-follow-group="waiting"]{--dws-follow-accent:#E8A317;}',
+      '.dws-followGroup[data-dws-follow-group="running"]{--dws-follow-accent:#4C8DFF;}',
+      '.dws-followGroup[data-dws-follow-group="unread"]{--dws-follow-accent:#12B886;}',
+      '.dws-followGroup[data-dws-follow-group="current"]{--dws-follow-accent:#9AA3B2;background:var(--dsw-alias-bg-l1,rgba(128,128,128,.05));',
+      'box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l1,rgba(128,128,128,.18));}',
+      '.dws-followDivider{flex:0 0 auto;height:1px;margin:1px 8px 0;background:var(--dsw-alias-border-l1,rgba(128,128,128,.18));}',
+      '.dws-followGroupHead{display:flex;align-items:center;gap:6px;padding:4px 8px 1px;font-size:13px;line-height:1.45;',
+      'font-weight:700;color:var(--dws-follow-accent,#8B93A1);animation:dws-follow-blink 2s ease-in-out infinite;}',
+      '.dws-followGroup[data-dws-follow-group="running"] .dws-followGroupHead{animation-delay:-.65s;}',
+      '.dws-followGroup[data-dws-follow-group="unread"] .dws-followGroupHead{animation-delay:-1.3s;}',
+      '.dws-followGroup[data-dws-follow-group="current"] .dws-followGroupHead{animation:none;}',
+      '@keyframes dws-follow-blink{0%,100%{opacity:1;filter:brightness(1);}50%{opacity:.38;filter:brightness(1.45);}}',
+      '@keyframes dws-follow-pulse{0%,100%{opacity:1;transform:scale(1);}50%{opacity:.35;transform:scale(.76);}}',
+      '.dws-followGroupIcon{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:15px;font-size:12px;line-height:1;',
+      'color:var(--dws-follow-accent,#8B93A1);}',
+      '.dws-followGroup[data-dws-follow-group="running"] .dws-followGroupIcon{animation:dws-follow-pulse 1.1s ease-in-out infinite;}',
+      '.dws-followGroupTitle{flex:0 0 auto;}',
+      '.dws-followGroupCount{flex:0 0 auto;font-size:11px;font-weight:600;opacity:.8;}',
+      '.dws-followItem{position:relative;display:flex;align-items:center;gap:6px;width:100%;min-width:0;min-height:30px;padding:2px 8px 2px 12px;',
+      'border:0;border-radius:8px;background:var(--dws-item-bg,rgba(20,22,27,.72));color:#ffffff;font:inherit;font-size:13px;line-height:1.3;',
+      'text-align:left;cursor:pointer;box-sizing:border-box;overflow:hidden;transition:background .18s ease,box-shadow .18s ease;}',
+      '.dws-followItem > *:not(.dws-followFireworks){position:relative;z-index:1;}',
+      '.dws-followFireworks{position:absolute;inset:0;z-index:0;display:block;width:100%;height:100%;pointer-events:none;}',
+      '.dws-followItem:hover{background:var(--dws-item-bg-strong,var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.1)));}',
+      '.dws-followItem:focus-visible{outline:2px solid var(--dws-follow-accent,#8B93A1);outline-offset:1px;}',
+      '.dws-followItem.dws-followActive{background:var(--dws-item-bg-strong,var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12)));',
+      'box-shadow:inset 0 0 0 1px var(--dws-item-line,var(--dsw-alias-border-l2,rgba(128,128,128,.24)));}',
+      '.dws-followItemDot{width:6px;height:6px;border-radius:50%;flex:0 0 auto;background:var(--dws-follow-accent,#8B93A1);}',
+      '.dws-followProject{flex:0 1 auto;max-width:40%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;',
+      'font-size:12px;font-weight:700;color:#ffffff;}',
+      '.dws-followItemTitle{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;',
+      'font-size:13px;font-weight:500;color:#ffffff;}',
+      '.dws-followItem.dws-followActive .dws-followItemTitle,.dws-followItem.dws-followActive .dws-followProject{font-weight:700;}',
+      '.dws-followTag{flex:0 0 auto;font-size:11px;line-height:1.5;padding:0 5px;border-radius:999px;',
+      'color:var(--dws-follow-accent,#8B93A1);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dws-follow-accent,#8B93A1) 45%,transparent);',
+      'white-space:nowrap;}',
+      '.dws-inheritBlock{display:flex;flex-direction:column;gap:8px;}',
+      '.dws-inherit{display:flex;flex-wrap:wrap;gap:8px;}',
+      '.dws-toggle{height:28px;padding:0 10px;border-radius:8px;cursor:pointer;font:inherit;font-size:11px;',
+      'color:inherit;background:transparent;border:1px solid var(--dsw-alias-border-l3,rgba(128,128,128,.35));}',
+      '.dws-toggle:hover{background:var(--dsw-alias-bg-l2,rgba(128,128,128,.14));}',
+      '.dws-toggle[aria-pressed="true"]{background:var(--dws-accent-soft,rgba(76,141,255,.16));',
+      'border-color:var(--dws-accent,#4C8DFF);}',
+      /* sub-workspace management ---------------------------------------------- */
+      '.dws-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}',
+      '.dws-rowMain{flex:1 1 140px;min-width:0;display:flex;flex-direction:column;gap:1px;}',
+      '.dws-rowTitle{font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+      '.dws-rowPath{font-size:11px;opacity:.55;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+      '.dws-small{height:26px;padding:0 10px;font-size:11px;}',
+      '.dws-danger{color:#F03E3E;border-color:rgba(240,62,62,.45);}',
+      '.dws-error{font-size:11px;color:#F03E3E;word-break:break-word;}',
+      '.dws-ok{font-size:11px;opacity:.65;word-break:break-word;}',
+      '.dws-input{height:32px;border-radius:8px;padding:0 10px;font:inherit;font-size:12px;color:inherit;',
+      'background:var(--dsw-alias-bg-l2,rgba(128,128,128,.12));',
+      'border:1px solid var(--dsw-alias-border-l3,rgba(128,128,128,.35));min-width:0;flex:1 1 120px;box-sizing:border-box;}',
+      '.dws-list{display:flex;flex-direction:column;gap:6px;}',
+      '.dws-empty{font-size:12px;opacity:.6;line-height:1.5;}',
+      '.dws-sectionTitle{display:flex;align-items:center;justify-content:space-between;gap:8px;}',
+      '.dws-subActions{display:flex;align-items:center;gap:6px;}',
+      '.dws-treeRow{display:flex;flex-direction:column;gap:4px;}',
       '.dws-card:focus{outline:none;}',
+      '@media (max-width:380px){',
+      '.dws-cells{grid-template-columns:repeat(8,1fr);}',
+      '}',
       '@media (max-height:680px){',
       '.dws-card{gap:10px;padding:14px;}',
       '.dws-grid{grid-template-columns:repeat(6,1fr);}',
-      '.dws-cells{grid-template-columns:repeat(6,1fr);gap:6px;}',
+      '.dws-cells{grid-template-columns:repeat(8,1fr);gap:6px;}',
       '}',
     ].join('\n')
 
@@ -261,14 +619,29 @@ window.__ModuleLoader__.load({
       const value = entries[workspaceId]
       return value !== null && typeof value === 'object' ? value : {}
     }
-    function updateEntry(workspaceId, patch) {
-      const next = { ...entries }
+    function applyEntryPatch(next, workspaceId, patch) {
       const merged = { ...entryOf(workspaceId), ...patch }
       for (const key of Object.keys(merged)) {
         if (merged[key] === null || merged[key] === undefined || merged[key] === '') delete merged[key]
       }
       if (Object.keys(merged).length === 0) delete next[workspaceId]
       else next[workspaceId] = merged
+    }
+    function updateEntry(workspaceId, patch) {
+      const next = { ...entries }
+      applyEntryPatch(next, workspaceId, patch)
+      entries = next
+      writeEntries(next)
+      notify()
+    }
+    function updateEntries(patches) {
+      const next = { ...entries }
+      let changed = false
+      for (const workspaceId of Object.keys(patches || {})) {
+        applyEntryPatch(next, workspaceId, patches[workspaceId])
+        changed = true
+      }
+      if (!changed) return
       entries = next
       writeEntries(next)
       notify()
@@ -339,6 +712,13 @@ window.__ModuleLoader__.load({
       const icon = entry.icon
       const color = entry.color
       const active = isActiveFolder(folder)
+      if (entry.textColor) {
+        setVar(row, '--dws-title', entry.textColor)
+        setAttr(row, 'data-dws-text', '1')
+      } else {
+        if (row.style.getPropertyValue('--dws-title') !== '') row.style.removeProperty('--dws-title')
+        dropAttr(row, 'data-dws-text')
+      }
       if (color === null) {
         dropAttr(row, 'data-dws-row')
         dropAttr(row, 'data-dws-active')
@@ -376,6 +756,14 @@ window.__ModuleLoader__.load({
       if (typeof color !== 'string' || !color.startsWith('#') || color.length !== 7) return 'transparent'
       const weight = isDarkTheme() ? (active ? 32 : 22) : (active ? 26 : 16)
       return 'color-mix(in srgb, ' + color + ' ' + weight + '%, transparent)'
+    }
+    /* Follow rows always sit on a dark, project-tinted base, so their white
+     * text stays readable whatever the project colour or the app theme is. */
+    function followItemBg(color, active) {
+      if (typeof color !== 'string' || !color.startsWith('#') || color.length !== 7) {
+        return active ? 'rgba(20,22,27,.88)' : 'rgba(20,22,27,.72)'
+      }
+      return 'color-mix(in srgb, ' + color + ' ' + (active ? 42 : 30) + '%, #14161b)'
     }
 
     let syncFrame = 0
@@ -450,6 +838,7 @@ window.__ModuleLoader__.load({
           applyRow(row, folderSpan(row), workspaceId, effectiveEntry(workspaceId))
         }
         syncGroups()
+        syncFollowPanel()
         syncPicker()
         syncTurnChip()
         syncInputChip()
@@ -553,6 +942,748 @@ window.__ModuleLoader__.load({
         if (section.style.getPropertyValue('--dws-group-line') !== line) section.style.setProperty('--dws-group-line', line)
         if (section.style.getPropertyValue('--dws-group-select') !== select) section.style.setProperty('--dws-group-select', select)
       }
+      for (const legacy of document.querySelectorAll('[data-dws-running-panel]')) legacy.remove()
+    }
+
+    /* ------------------------------------------------------ running sessions */
+    function sessionStatusMap() {
+      const ui = serviceOf('uiSession')
+      const store = ui !== null && ui !== undefined ? ui.sessionStatus : null
+      if (store === null || store === undefined || typeof store.getSnapshot !== 'function') return null
+      const snapshot = store.getSnapshot()
+      return snapshot !== null && snapshot !== undefined && typeof snapshot.get === 'function' ? snapshot : null
+    }
+    function domSessionTitle(sessionId) {
+      const key = 'session:' + String(sessionId)
+      const rows = document.querySelectorAll('[data-row-key^="session:"]')
+      for (const row of rows) {
+        if (row.getAttribute('data-row-key') !== key) continue
+        const text = titleOfRow(row)
+        if (text !== null) return text
+      }
+      return null
+    }
+    function pendingKindOf(pending) {
+      if (typeof pending === 'string') return pending
+      if (pending !== null && pending !== undefined && typeof pending === 'object' && typeof pending.kind === 'string') return pending.kind
+      return ''
+    }
+    function pendingLabelOf(pending) {
+      const kind = pendingKindOf(pending)
+      if (kind === 'approval') return translate('runningApproval')
+      if (kind === 'plan-review') return translate('runningPlanReview')
+      if (kind === 'question') return translate('runningQuestion')
+      return translate('runningWaiting')
+    }
+    /* ------------------------------------------------- followed conversations */
+    /* A dedicated attention area above the project list. Every conversation that
+     * currently needs the user (waiting for a reply, running, or finished with
+     * an unread completion) is collected here. Once opened, a conversation stays
+     * visible while it is the current one and is dropped from this area as soon
+     * as the user moves on and it no longer needs attention. */
+    const FOLLOW_PANEL_ATTR = 'data-dws-follow-panel'
+    const FOLLOW_STORAGE_KEY = STORAGE_KEY + '.follow'
+    const FOLLOW_COLLAPSED_KEY = STORAGE_KEY + '.follow.collapsed'
+    const FOLLOW_GROUPS = ['waiting', 'running', 'unread', 'current']
+    const FOLLOW_GROUP_LABEL = {
+      waiting: 'followWaiting',
+      running: 'followRunning',
+      unread: 'followUnread',
+      current: 'followCurrent',
+    }
+    /* One colour per followed group, chosen by the user; defaults keep the
+     * previous palette. Overrides are stored as a small kind -> hex map. */
+    const FOLLOW_COLORS_KEY = STORAGE_KEY + '.follow.colors'
+    const FOLLOW_DEFAULT_COLORS = { waiting: '#E8A317', running: '#4C8DFF', unread: '#12B886', current: '#9AA3B2' }
+    const FOLLOW_COLOR_PRESETS = ['#E8A317', '#F76707', '#FA5252', '#E64980', '#BE4BDB', '#7950F2',
+      '#4C8DFF', '#228BE6', '#15AABF', '#12B886', '#40C057', '#9AA3B2']
+    let followColorOverrides = null
+    let followPaletteOpen = false
+    function normalizeFollowColor(value) {
+      if (typeof value !== 'string') return null
+      const text = value.trim().toLowerCase()
+      if (/^#[0-9a-f]{6}$/.test(text)) return text
+      if (/^#[0-9a-f]{3}$/.test(text)) {
+        return '#' + text.charAt(1) + text.charAt(1) + text.charAt(2) + text.charAt(2) + text.charAt(3) + text.charAt(3)
+      }
+      return null
+    }
+    function readFollowColorOverrides() {
+      if (followColorOverrides !== null) return followColorOverrides
+      followColorOverrides = {}
+      try {
+        const raw = JSON.parse(window.localStorage.getItem(FOLLOW_COLORS_KEY) || '{}')
+        if (raw !== null && typeof raw === 'object' && !Array.isArray(raw)) {
+          for (const kind of FOLLOW_GROUPS) {
+            const color = normalizeFollowColor(raw[kind])
+            if (color !== null) followColorOverrides[kind] = color
+          }
+        }
+      } catch (error) { /* storage unavailable */ }
+      return followColorOverrides
+    }
+    function followColorOf(kind) {
+      const overrides = readFollowColorOverrides()
+      return overrides[kind] || FOLLOW_DEFAULT_COLORS[kind] || '#9AA3B2'
+    }
+    function writeFollowColorOverrides() {
+      try {
+        const raw = {}
+        const overrides = readFollowColorOverrides()
+        for (const kind of FOLLOW_GROUPS) if (overrides[kind] !== undefined) raw[kind] = overrides[kind]
+        if (Object.keys(raw).length === 0) window.localStorage.removeItem(FOLLOW_COLORS_KEY)
+        else window.localStorage.setItem(FOLLOW_COLORS_KEY, JSON.stringify(raw))
+      } catch (error) { /* storage unavailable */ }
+    }
+    function applyFollowColors(panel) {
+      if (panel === null || panel === undefined) return
+      const overrides = readFollowColorOverrides()
+      for (const node of panel.querySelectorAll('[data-dws-follow-group]')) {
+        const kind = node.getAttribute('data-dws-follow-group')
+        if (FOLLOW_GROUPS.indexOf(kind) >= 0) node.style.setProperty('--dws-follow-accent', followColorOf(kind))
+      }
+      for (const row of panel.querySelectorAll('[data-dws-follow-color-row]')) {
+        const kind = row.getAttribute('data-dws-follow-color-row')
+        if (FOLLOW_GROUPS.indexOf(kind) < 0) continue
+        const color = followColorOf(kind)
+        row.style.setProperty('--dws-follow-accent', color)
+        for (const swatch of row.querySelectorAll('[data-dws-follow-swatch]')) {
+          const swatchColor = swatch.getAttribute('data-dws-follow-color') || ''
+          swatch.setAttribute('aria-pressed', swatchColor.toLowerCase() === color.toLowerCase() ? 'true' : 'false')
+        }
+        const input = row.querySelector('[data-dws-follow-color-input]')
+        if (input !== null && document.activeElement !== input) input.value = color
+        const reset = row.querySelector('[data-dws-follow-color-reset]')
+        if (reset !== null) reset.disabled = overrides[kind] === undefined
+      }
+    }
+    function refreshFollowColors() {
+      applyFollowColors(document.querySelector('[' + FOLLOW_PANEL_ATTR + ']'))
+    }
+    function setFollowColor(kind, value) {
+      if (FOLLOW_GROUPS.indexOf(kind) < 0) return
+      const color = normalizeFollowColor(value)
+      if (color === null) return
+      const overrides = readFollowColorOverrides()
+      if (color === FOLLOW_DEFAULT_COLORS[kind]) delete overrides[kind]
+      else overrides[kind] = color
+      writeFollowColorOverrides()
+      refreshFollowColors()
+    }
+    function resetFollowColor(kind) {
+      if (FOLLOW_GROUPS.indexOf(kind) < 0) return
+      const overrides = readFollowColorOverrides()
+      if (overrides[kind] === undefined) return
+      delete overrides[kind]
+      writeFollowColorOverrides()
+      refreshFollowColors()
+    }
+    let followedSet = null
+    let followCollapsedValue = null
+    function readFollowedSet() {
+      if (followedSet !== null) return followedSet
+      followedSet = new Map()
+      try {
+        const raw = JSON.parse(window.localStorage.getItem(FOLLOW_STORAGE_KEY) || '[]')
+        if (Array.isArray(raw)) {
+          for (const item of raw) {
+            if (typeof item === 'string') followedSet.set(item, { since: 0 })
+            else if (item !== null && item !== undefined && typeof item.id === 'string') {
+              followedSet.set(item.id, { since: typeof item.since === 'number' ? item.since : 0 })
+            }
+          }
+        }
+      } catch (error) { /* storage unavailable */ }
+      return followedSet
+    }
+    function writeFollowedSet() {
+      try {
+        const rows = []
+        for (const [id, info] of readFollowedSet()) rows.push({ id, since: info.since })
+        window.localStorage.setItem(FOLLOW_STORAGE_KEY, JSON.stringify(rows))
+      } catch (error) { /* storage unavailable */ }
+    }
+    function followIsCollapsed() {
+      if (followCollapsedValue === null) {
+        try { followCollapsedValue = window.localStorage.getItem(FOLLOW_COLLAPSED_KEY) === '1' } catch (error) { followCollapsedValue = false }
+      }
+      return followCollapsedValue
+    }
+    function followAttentionOf(status) {
+      if (status === null || status === undefined || typeof status !== 'object') return null
+      if (status.pendingInteraction) {
+        return { kind: 'waiting', label: pendingLabelOf(status.pendingInteraction) }
+      }
+      if (status.running === true) return { kind: 'running', label: '' }
+      if (status.completionUnread === true) return { kind: 'unread', label: '' }
+      return null
+    }
+    function sessionListSnapshot() {
+      const service = serviceOf('sessions')
+      const store = service !== null && service !== undefined ? service.list : null
+      if (store === null || store === undefined || typeof store.getSnapshot !== 'function') return null
+      const snapshot = store.getSnapshot()
+      return snapshot !== null && snapshot !== undefined && snapshot.byId !== undefined ? snapshot : null
+    }
+    function archivedSessionSet() {
+      const set = new Set()
+      const service = serviceOf('workspaces')
+      const store = service !== null && service !== undefined ? service.list : null
+      if (store === null || store === undefined || typeof store.getSnapshot !== 'function') return set
+      const snapshot = store.getSnapshot()
+      if (snapshot !== null && snapshot !== undefined && Array.isArray(snapshot.archivedSessionIds)) {
+        for (const id of snapshot.archivedSessionIds) if (typeof id === 'string') set.add(id)
+      }
+      return set
+    }
+    function selectedSessionId(byId) {
+      const rows = document.querySelectorAll('[data-row-key^="session:"]')
+      for (const row of rows) {
+        if (row.getAttribute('aria-selected') !== 'true') continue
+        const key = row.getAttribute('data-row-key') || ''
+        if (key.indexOf('session:') === 0) return key.slice(8)
+      }
+      for (const row of rows) {
+        const cls = typeof row.className === 'string' ? row.className : ''
+        if (cls.indexOf('selected') < 0) continue
+        const key = row.getAttribute('data-row-key') || ''
+        if (key.indexOf('session:') === 0) return key.slice(8)
+      }
+      if (byId !== null && byId !== undefined) {
+        for (const id of Object.keys(byId)) {
+          const record = byId[id]
+          if (record !== null && record !== undefined && record.retainedBy !== null && record.retainedBy !== undefined
+            && typeof record.retainedBy.mainView === 'number' && record.retainedBy.mainView > 0) return id
+        }
+      }
+      return null
+    }
+    function followAnchor() {
+      const areas = document.querySelectorAll('[data-sidebar-list-area]')
+      for (const area of areas) {
+        let hasContent = false
+        for (const child of area.children) {
+          if (child.hasAttribute && child.hasAttribute(FOLLOW_PANEL_ATTR)) continue
+          hasContent = true
+          break
+        }
+        if (hasContent) return area
+      }
+      if (areas.length > 0) return null
+      /* Older / minimal markup without the list-area anchor: fall back to the
+       * container that holds the project groups. */
+      const section = document.querySelector('div[class*="' + GROUP_CLASS + '"]')
+      if (section !== null && section.parentElement !== null) return section.parentElement
+      return null
+    }
+    function followTitleOf(id, record) {
+      if (record !== null && record !== undefined) {
+        const raw = typeof record.title === 'string' ? record.title.trim() : ''
+        if (raw !== '') return raw
+      }
+      const dom = domSessionTitle(id)
+      if (dom !== null) return dom
+      if (record !== null && record !== undefined && typeof record.displayTitle === 'string' && record.displayTitle.trim() !== '') {
+        return record.displayTitle.trim()
+      }
+      return translate('runningUntitled')
+    }
+    /* The panel must hide the rows scrolling underneath it. Sidebar theme tokens
+     * can be semi-transparent (especially with a wallpaper), so resolve the real
+     * stack of ancestor background colours and composite them onto an opaque
+     * base; the result is an opaque rgb() colour that works in every theme. */
+    function cssColorChannels(value) {
+      if (typeof value !== 'string') return null
+      const text = value.trim()
+      let match = /^rgba?\(\s*([0-9.]+)(%?)[,\s]+([0-9.]+)(%?)[,\s]+([0-9.]+)(%?)(?:[,\s/]+([0-9.]+)(%?))?\s*\)$/i.exec(text)
+      if (match !== null) {
+        const channels = [0, 1, 2].map(i => {
+          const num = parseFloat(match[i * 2 + 1])
+          return Math.max(0, Math.min(255, match[i * 2 + 2] === '%' ? num * 2.55 : num))
+        })
+        let alpha = 1
+        if (match[7] !== undefined) {
+          alpha = parseFloat(match[7])
+          if (match[8] === '%') alpha = alpha / 100
+        }
+        return [channels[0], channels[1], channels[2], Math.max(0, Math.min(1, alpha))]
+      }
+      match = /^color\(srgb\s+([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)(?:\s*\/\s*([0-9.]+%?))?\s*\)$/i.exec(text)
+      if (match !== null) {
+        const channels = [1, 2, 3].map(i => Math.max(0, Math.min(255, parseFloat(match[i]) * 255)))
+        let alpha = 1
+        if (match[4] !== undefined) alpha = match[4].indexOf('%') >= 0 ? parseFloat(match[4]) / 100 : parseFloat(match[4])
+        return [channels[0], channels[1], channels[2], Math.max(0, Math.min(1, alpha))]
+      }
+      return null
+    }
+    function followSurfaceColor(anchor) {
+      const base = isDarkTheme() ? [28, 30, 35] : [249, 250, 251]
+      const layers = []
+      let node = anchor
+      while (node !== null && node !== undefined && node !== document.documentElement) {
+        const parsed = cssColorChannels(window.getComputedStyle(node).backgroundColor)
+        if (parsed !== null && parsed[3] > 0.005) layers.push(parsed)
+        node = node.parentElement
+      }
+      let out = base.slice()
+      for (let i = layers.length - 1; i >= 0; i -= 1) {
+        const layer = layers[i]
+        const alpha = layer[3]
+        out = [0, 1, 2].map(k => Math.round(layer[k] * alpha + out[k] * (1 - alpha)))
+      }
+      return 'rgb(' + out.join(', ') + ')'
+    }
+    /* Fireworks inside every unread followed item. One shared timer drives all
+     * connected canvases; a canvas whose item leaves the DOM is no longer drawn
+     * and the timer stops once no canvas is left. */
+    const FOLLOW_FIREWORK_COLORS = ['#FFD43B', '#FF922B', '#FF4D6D', '#C77DFF', '#4DABF7', '#63E6BE', '#FFF3BF']
+    const followFireworksStates = new WeakMap()
+    let followFireworksTimer = 0
+    function stopFollowFireworks() {
+      if (followFireworksTimer !== 0) {
+        window.clearTimeout(followFireworksTimer)
+        followFireworksTimer = 0
+      }
+    }
+    function followSparkPalette(canvas) {
+      const palette = FOLLOW_FIREWORK_COLORS.slice()
+      const parent = canvas.parentElement
+      if (parent !== null && parent !== undefined) {
+        let accent = ''
+        try {
+          accent = window.getComputedStyle(parent).getPropertyValue('--dws-follow-accent').trim()
+          if (accent !== '' && /^#[0-9a-f]{3,8}$/i.test(accent)) palette.push(accent)
+        } catch (error) { /* ignore */ }
+      }
+      return palette
+    }
+    function followFireworksState(canvas) {
+      let state = followFireworksStates.get(canvas)
+      if (state === undefined) {
+        state = { ctx: null, w: 0, h: 0, dpr: 1, sparks: [], nextBurst: 0, last: 0 }
+        followFireworksStates.set(canvas, state)
+      }
+      return state
+    }
+    function resizeFollowFireworks(canvas, state) {
+      const width = canvas.clientWidth
+      const height = canvas.clientHeight
+      if (width <= 0 || height <= 0) return false
+      const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1))
+      const pixelW = Math.round(width * dpr)
+      const pixelH = Math.round(height * dpr)
+      if (canvas.width !== pixelW || canvas.height !== pixelH) {
+        canvas.width = pixelW
+        canvas.height = pixelH
+      }
+      state.w = width
+      state.h = height
+      state.dpr = dpr
+      if (state.ctx === null) {
+        try { state.ctx = canvas.getContext('2d') } catch (error) { state.ctx = null }
+      }
+      return state.ctx !== null
+    }
+    function spawnFollowBurst(state, now, palette) {
+      const x = state.w * (0.16 + Math.random() * 0.68)
+      const y = state.h * (0.32 + Math.random() * 0.36)
+      const count = 14 + Math.floor(Math.random() * 10)
+      for (let i = 0; i < count; i += 1) {
+        const angle = (Math.PI * 2 * i) / count + Math.random() * 0.5
+        const speed = 24 + Math.random() * 56
+        state.sparks.push({
+          x,
+          y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 14,
+          life: 0,
+          max: 460 + Math.random() * 460,
+          color: palette[Math.floor(Math.random() * palette.length)],
+          size: 0.75 + Math.random() * 1.35,
+          twinkle: Math.random() * Math.PI * 2,
+        })
+      }
+      if (state.sparks.length > 64) state.sparks.splice(0, state.sparks.length - 64)
+      state.nextBurst = now + 240 + Math.random() * 420
+    }
+    function paintFollowFireworks(now) {
+      let alive = 0
+      const canvases = document.querySelectorAll('[data-dws-follow-fireworks]')
+      for (const canvas of canvases) {
+        if (!canvas.isConnected) continue
+        const state = followFireworksState(canvas)
+        alive += 1
+        if (canvas.clientWidth <= 0 || canvas.clientHeight <= 0) {
+          state.last = now
+          continue
+        }
+        if (!resizeFollowFireworks(canvas, state)) continue
+        const ctx = state.ctx
+        const dt = state.last > 0 ? Math.min(64, Math.max(0, now - state.last)) : 16
+        state.last = now
+        ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0)
+        ctx.globalCompositeOperation = 'destination-out'
+        ctx.fillStyle = 'rgba(0,0,0,0.22)'
+        ctx.fillRect(0, 0, state.w, state.h)
+        ctx.globalCompositeOperation = 'lighter'
+        if (now >= state.nextBurst) spawnFollowBurst(state, now, followSparkPalette(canvas))
+        for (let i = state.sparks.length - 1; i >= 0; i -= 1) {
+          const spark = state.sparks[i]
+          spark.life += dt
+          if (spark.life >= spark.max) {
+            state.sparks.splice(i, 1)
+            continue
+          }
+          const t = dt / 1000
+          spark.x += spark.vx * t
+          spark.y += spark.vy * t
+          spark.vy += 64 * t
+          spark.vx *= 0.985
+          const k = 1 - spark.life / spark.max
+          const twinkle = 0.62 + 0.38 * Math.sin(spark.twinkle + spark.life / 68)
+          ctx.globalAlpha = Math.max(0, Math.min(1, k * twinkle))
+          ctx.fillStyle = spark.color
+          ctx.beginPath()
+          ctx.arc(spark.x, spark.y, spark.size * (0.6 + k * 0.7), 0, Math.PI * 2)
+          ctx.fill()
+        }
+        ctx.globalAlpha = 1
+        ctx.globalCompositeOperation = 'source-over'
+      }
+      return alive
+    }
+    function startFollowFireworks() {
+      if (followFireworksTimer !== 0) return
+      const tick = () => {
+        followFireworksTimer = 0
+        const now = Date.now()
+        let alive = 0
+        try { alive = paintFollowFireworks(now) } catch (error) {
+          alive = document.querySelectorAll('[data-dws-follow-fireworks]').length
+        }
+        if (alive > 0 && followFireworksTimer === 0) followFireworksTimer = window.setTimeout(tick, 33)
+      }
+      followFireworksTimer = window.setTimeout(tick, 60)
+    }
+    function ensureFollowFireworks(panel) {
+      if (panel === null || panel === undefined) {
+        stopFollowFireworks()
+        return
+      }
+      if (panel.querySelectorAll('[data-dws-follow-fireworks]').length === 0) {
+        stopFollowFireworks()
+        return
+      }
+      startFollowFireworks()
+    }
+    function syncFollowPanel() {
+      const statuses = sessionStatusMap()
+      const snapshot = sessionListSnapshot()
+      const byId = snapshot !== null ? snapshot.byId : null
+      const ready = snapshot !== null && snapshot.phase === 'ready'
+      const ids = snapshot !== null && Array.isArray(snapshot.ids) ? snapshot.ids : null
+      const archived = archivedSessionSet()
+      const selected = selectedSessionId(byId)
+      const followed = readFollowedSet()
+      const statusReady = statuses !== null && typeof statuses.size === 'number' && statuses.size > 0
+      let dirty = false
+      if (statuses !== null && ready && byId !== null && ids !== null) {
+        for (const [id, status] of statuses) {
+          if (followAttentionOf(status) === null) continue
+          if (byId[id] === undefined || byId[id] === null) continue
+          if (ids.length > 0 && ids.indexOf(id) < 0) continue
+          if (archived.has(id)) continue
+          const record = byId[id]
+          if (record.archived === true || record.origin === 'subagent') continue
+          if (!followed.has(id)) {
+            followed.set(id, { since: Date.now() })
+            dirty = true
+          }
+        }
+      }
+      if (ready && byId !== null && ids !== null) {
+        for (const id of Array.from(followed.keys())) {
+          if (id === selected) continue
+          if (archived.has(id)) { followed.delete(id); dirty = true; continue }
+          const record = byId[id]
+          if (record === undefined || record === null) {
+            if (ids.length > 0) { followed.delete(id); dirty = true }
+            continue
+          }
+          if (record.archived === true || record.origin === 'subagent') { followed.delete(id); dirty = true; continue }
+          if (statusReady) {
+            if (followAttentionOf(statuses.get(id)) === null) { followed.delete(id); dirty = true }
+          }
+        }
+      }
+      if (dirty) writeFollowedSet()
+
+      const whereById = new Map()
+      for (const item of workspaceItems()) {
+        if (item === null || item === undefined) continue
+        const title = typeof item.title === 'string' && item.title.trim() !== '' ? item.title.trim() : ''
+        if (!Array.isArray(item.sessionIds)) continue
+        const workspaceId = typeof item.workspaceId === 'string' ? item.workspaceId : ''
+        for (const sid of item.sessionIds) if (!whereById.has(sid)) whereById.set(sid, { title, workspaceId })
+      }
+      const groups = new Map(FOLLOW_GROUPS.map(kind => [kind, []]))
+      let total = 0
+      for (const [id, info] of followed) {
+        const record = byId !== null && byId !== undefined ? (byId[id] === undefined ? null : byId[id]) : null
+        if (record === null && ready) continue
+        const status = statuses !== null ? statuses.get(id) : null
+        const attention = followAttentionOf(status)
+        const active = id === selected
+        const kind = attention !== null ? attention.kind : (active ? 'current' : null)
+        if (kind === null) continue
+        const place = whereById.get(id) || null
+        const entryInfo = place !== null && place.workspaceId !== '' ? effectiveEntry(place.workspaceId) : null
+        groups.get(kind).push({
+          id,
+          title: followTitleOf(id, record),
+          where: place !== null ? place.title : '',
+          color: entryInfo !== null ? entryInfo.color : null,
+          textColor: entryInfo !== null ? (entryInfo.textColor || entryInfo.color) : null,
+          tag: kind === 'waiting' && attention !== null ? attention.label : '',
+          active,
+          updated: record !== null && record !== undefined && typeof record.updatedAt === 'number' ? record.updatedAt : 0,
+          since: info.since || 0,
+        })
+        total += 1
+      }
+      for (const list of groups.values()) {
+        list.sort((a, b) => (b.updated - a.updated) || (b.since - a.since) || a.title.localeCompare(b.title))
+      }
+
+      const anchor = followAnchor()
+      if (anchor === null) {
+        for (const stale of document.querySelectorAll('[' + FOLLOW_PANEL_ATTR + ']')) stale.remove()
+        stopFollowFireworks()
+        return
+      }
+      const stale = Array.from(document.querySelectorAll('[' + FOLLOW_PANEL_ATTR + ']'))
+      let panel = null
+      for (const candidate of stale) {
+        if (candidate.parentElement === anchor) {
+          if (panel === null) panel = candidate
+          else candidate.remove()
+        } else {
+          candidate.remove()
+        }
+      }
+      if (panel === null) {
+        panel = document.createElement('div')
+        panel.className = 'dws-followPanel'
+        panel.setAttribute(FOLLOW_PANEL_ATTR, '1')
+        anchor.insertBefore(panel, anchor.firstChild)
+      }
+      const surface = followSurfaceColor(anchor)
+      if (panel.style.getPropertyValue('--dws-follow-bg') !== surface) {
+        panel.style.setProperty('--dws-follow-bg', surface)
+      }
+      const collapsed = followIsCollapsed()
+      const paletteOpen = followPaletteOpen
+      const signature = JSON.stringify({
+        collapsed,
+        paletteOpen,
+        lang: translate('followTitle'),
+        total,
+        groups: FOLLOW_GROUPS.map(kind => (groups.get(kind) || []).map(e => [e.id, e.title, e.where, e.tag, e.active, e.color, e.textColor])),
+      })
+      if (panel.getAttribute('data-dws-follow-sig') === signature) {
+        ensureFollowFireworks(panel)
+        return
+      }
+      panel.setAttribute('data-dws-follow-sig', signature)
+      panel.setAttribute(FOLLOW_PANEL_ATTR, '1')
+      panel.setAttribute('role', 'region')
+      panel.setAttribute('aria-label', translate('followTitle'))
+      panel.setAttribute('data-dws-follow-collapsed', collapsed ? '1' : '0')
+      panel.setAttribute('data-dws-follow-palette-open', paletteOpen ? '1' : '0')
+      panel.textContent = ''
+
+      const head = document.createElement('button')
+      head.type = 'button'
+      head.className = 'dws-followHead'
+      head.setAttribute('data-dws-follow-toggle', '1')
+      head.setAttribute('aria-expanded', collapsed ? 'false' : 'true')
+      head.setAttribute('title', collapsed ? translate('followExpand') : translate('followCollapse'))
+      head.setAttribute('aria-label', translate('followTitle') + ' (' + String(total) + ')')
+      const star = document.createElement('span')
+      star.className = 'dws-followStar'
+      star.setAttribute('aria-hidden', 'true')
+      star.textContent = '★'
+      const headTitle = document.createElement('span')
+      headTitle.className = 'dws-followHeadTitle'
+      headTitle.textContent = translate('followTitle')
+      const totalEl = document.createElement('span')
+      totalEl.className = 'dws-followTotal'
+      totalEl.textContent = String(total)
+      const chevron = document.createElement('span')
+      chevron.className = 'dws-followChevron'
+      chevron.setAttribute('aria-hidden', 'true')
+      chevron.textContent = '▾'
+      head.appendChild(star)
+      head.appendChild(headTitle)
+      head.appendChild(totalEl)
+      head.appendChild(chevron)
+      const headRow = document.createElement('div')
+      headRow.className = 'dws-followHeadRow'
+      headRow.appendChild(head)
+      const colorsBtn = document.createElement('button')
+      colorsBtn.type = 'button'
+      colorsBtn.className = 'dws-followColorsBtn'
+      colorsBtn.setAttribute('data-dws-follow-palette', '1')
+      colorsBtn.setAttribute('aria-expanded', paletteOpen ? 'true' : 'false')
+      colorsBtn.setAttribute('aria-label', translate('followColors'))
+      colorsBtn.setAttribute('title', translate('followColors'))
+      colorsBtn.textContent = '🎨'
+      headRow.appendChild(colorsBtn)
+      panel.appendChild(headRow)
+      if (paletteOpen) {
+        const palette = document.createElement('div')
+        palette.className = 'dws-followPalette'
+        palette.setAttribute('data-dws-follow-palette-panel', '1')
+        palette.setAttribute('role', 'group')
+        palette.setAttribute('aria-label', translate('followColors'))
+        for (const kind of FOLLOW_GROUPS) {
+          const current = followColorOf(kind)
+          const row = document.createElement('div')
+          row.className = 'dws-followColorRow'
+          row.setAttribute('data-dws-follow-color-row', kind)
+          row.style.setProperty('--dws-follow-accent', current)
+          const top = document.createElement('div')
+          top.className = 'dws-followColorTop'
+          const label = document.createElement('span')
+          label.className = 'dws-followColorLabel'
+          label.textContent = translate(FOLLOW_GROUP_LABEL[kind])
+          top.appendChild(label)
+          const reset = document.createElement('button')
+          reset.type = 'button'
+          reset.className = 'dws-followColorReset'
+          reset.setAttribute('data-dws-follow-color-reset', kind)
+          reset.textContent = translate('followResetColor')
+          reset.disabled = readFollowColorOverrides()[kind] === undefined
+          top.appendChild(reset)
+          row.appendChild(top)
+          const swatches = document.createElement('div')
+          swatches.className = 'dws-followColorSwatches'
+          row.appendChild(swatches)
+          for (const preset of FOLLOW_COLOR_PRESETS) {
+            const swatch = document.createElement('button')
+            swatch.type = 'button'
+            swatch.className = 'dws-followSwatch'
+            swatch.setAttribute('data-dws-follow-swatch', kind)
+            swatch.setAttribute('data-dws-follow-color', preset)
+            swatch.setAttribute('aria-label', translate(FOLLOW_GROUP_LABEL[kind]) + ' ' + preset)
+            swatch.setAttribute('aria-pressed', preset.toLowerCase() === current.toLowerCase() ? 'true' : 'false')
+            swatch.setAttribute('title', preset)
+            swatch.style.setProperty('--dws-swatch', preset)
+            swatches.appendChild(swatch)
+          }
+          const input = document.createElement('input')
+          input.type = 'color'
+          input.className = 'dws-followColorInput'
+          input.setAttribute('data-dws-follow-color-input', kind)
+          input.setAttribute('aria-label', translate('followCustomColor') + ': ' + translate(FOLLOW_GROUP_LABEL[kind]))
+          input.setAttribute('title', translate('followCustomColor'))
+          input.value = current
+          swatches.appendChild(input)
+          palette.appendChild(row)
+        }
+        panel.appendChild(palette)
+      }
+      const body = document.createElement('div')
+      body.className = 'dws-followBody'
+      panel.appendChild(body)
+      if (total === 0) {
+        const empty = document.createElement('div')
+        empty.className = 'dws-followEmpty'
+        empty.textContent = translate('followEmpty')
+        body.appendChild(empty)
+      } else {
+        let shown = 0
+        for (const kind of FOLLOW_GROUPS) {
+          const entries = groups.get(kind)
+          if (!entries || entries.length === 0) continue
+          if (kind === 'current' && shown > 0) {
+            const divider = document.createElement('div')
+            divider.className = 'dws-followDivider'
+            divider.setAttribute('aria-hidden', 'true')
+            body.appendChild(divider)
+          }
+          const group = document.createElement('div')
+          group.className = 'dws-followGroup'
+          group.setAttribute('data-dws-follow-group', kind)
+          group.style.setProperty('--dws-follow-accent', followColorOf(kind))
+          group.setAttribute('role', 'group')
+          group.setAttribute('aria-label', translate(FOLLOW_GROUP_LABEL[kind]))
+          const groupHead = document.createElement('div')
+          groupHead.className = 'dws-followGroupHead'
+          const groupIcon = document.createElement('span')
+          groupIcon.className = 'dws-followGroupIcon'
+          groupIcon.setAttribute('aria-hidden', 'true')
+          groupIcon.textContent = kind === 'waiting' ? '⏳' : kind === 'running' ? '◐' : kind === 'unread' ? '✦' : '▸'
+          const groupTitle = document.createElement('span')
+          groupTitle.className = 'dws-followGroupTitle'
+          groupTitle.textContent = translate(FOLLOW_GROUP_LABEL[kind])
+          const groupCount = document.createElement('span')
+          groupCount.className = 'dws-followGroupCount'
+          groupCount.textContent = String(entries.length)
+          groupHead.appendChild(groupIcon)
+          groupHead.appendChild(groupTitle)
+          groupHead.appendChild(groupCount)
+          group.appendChild(groupHead)
+          for (const entry of entries) {
+            const button = document.createElement('button')
+            button.type = 'button'
+            button.className = 'dws-followItem' + (entry.active ? ' dws-followActive' : '')
+            button.setAttribute('data-dws-follow-session', entry.id)
+            button.setAttribute('data-dws-follow-kind', kind)
+            const fullTitle = entry.where !== '' ? entry.where + ' · ' + entry.title : entry.title
+            button.setAttribute('title', translate('runningOpen') + ' · ' + fullTitle + (entry.tag !== '' ? ' · ' + entry.tag : ''))
+            button.setAttribute('aria-label', translate('runningOpen') + ': ' + fullTitle + ' (' + translate(FOLLOW_GROUP_LABEL[kind]) + ')')
+            if (typeof entry.color === 'string' && entry.color !== '') {
+              setVar(button, '--dws-item-bg', followItemBg(entry.color, false))
+              setVar(button, '--dws-item-bg-strong', followItemBg(entry.color, true))
+              setVar(button, '--dws-item-line', 'rgba(255,255,255,.45)')
+            }
+            if (kind === 'unread') {
+              const fireworks = document.createElement('canvas')
+              fireworks.className = 'dws-followFireworks'
+              fireworks.setAttribute('data-dws-follow-fireworks', '1')
+              fireworks.setAttribute('aria-hidden', 'true')
+              button.appendChild(fireworks)
+            }
+            const dot = document.createElement('span')
+            dot.className = 'dws-followItemDot'
+            dot.setAttribute('aria-hidden', 'true')
+            button.appendChild(dot)
+            if (entry.where !== '') {
+              const project = document.createElement('span')
+              project.className = 'dws-followProject'
+              project.textContent = entry.where
+              button.appendChild(project)
+            }
+            const title = document.createElement('span')
+            title.className = 'dws-followItemTitle'
+            title.textContent = entry.title
+            button.appendChild(title)
+            if (entry.tag !== '') {
+              const tag = document.createElement('span')
+              tag.className = 'dws-followTag'
+              tag.textContent = entry.tag
+              button.appendChild(tag)
+            }
+            group.appendChild(button)
+          }
+          body.appendChild(group)
+          shown += 1
+        }
+      }
+      applyFollowColors(panel)
+      ensureFollowFireworks(panel)
     }
 
     /* -------------------------------------------- project colour outside the sidebar */
@@ -762,7 +1893,7 @@ window.__ModuleLoader__.load({
           const entry = effectiveEntry(workspaceId)
           const title = titleOfWorkspace(workspaceId) || workspaceId
           const glyph = entry.icon !== null ? entry.icon : '●'
-          const key = [workspaceId, glyph, title, entry.color].join('\u0000')
+          const key = [workspaceId, glyph, title, entry.color, entry.textColor || ''].join('\u0000')
           if (chip.getAttribute('data-dws-key') !== key) {
             chip.setAttribute('data-dws-key', key)
             while (chip.firstChild !== null) chip.removeChild(chip.firstChild)
@@ -775,6 +1906,11 @@ window.__ModuleLoader__.load({
             label.textContent = title
             chip.appendChild(mark)
             chip.appendChild(label)
+          }
+          const turnLabel = chip.querySelector('.dws-chipLabel')
+          if (turnLabel !== null) {
+            if (entry.textColor) turnLabel.style.color = entry.textColor
+            else turnLabel.style.removeProperty('color')
           }
           setVar(chip, '--dws-accent', entry.color)
           setVar(chip, '--dws-accent-soft', colorToSoft(entry.color))
@@ -849,7 +1985,7 @@ window.__ModuleLoader__.load({
       const entry = effectiveEntry(workspaceId)
       const title = titleOfWorkspace(workspaceId) || workspaceId
       const glyph = entry.icon !== null ? entry.icon : '●'
-      const key = [workspaceId, glyph, title, entry.color].join('\u0000')
+      const key = [workspaceId, glyph, title, entry.color, entry.textColor || ''].join('\u0000')
       if (chip.getAttribute('data-dws-key') !== key) {
         chip.setAttribute('data-dws-key', key)
         while (chip.firstChild !== null) chip.removeChild(chip.firstChild)
@@ -864,6 +2000,11 @@ window.__ModuleLoader__.load({
         chip.appendChild(label)
       }
       chip.setAttribute('data-dws-workspace', workspaceId)
+      const chipLabel = chip.querySelector('.dws-chipLabel')
+      if (chipLabel !== null) {
+        if (entry.textColor) chipLabel.style.color = entry.textColor
+        else chipLabel.style.removeProperty('color')
+      }
       setVar(chip, '--dws-accent', entry.color)
       setVar(chip, '--dws-accent-soft', colorToSoft(entry.color))
       setVar(chip, '--dws-accent-line', lineOf(entry.color, false))
@@ -895,15 +2036,20 @@ window.__ModuleLoader__.load({
      * the switcher. Picking a project presses that project's own "new chat" button
      * in the sidebar, i.e. exactly the startSession() path DSH itself uses. */
     let switcher = null
-    function switcherItem(workspaceId, active) {
+    const switcherExpanded = new Set()
+    function switcherItem(workspaceId, active, depth, info) {
       const entry = effectiveEntry(workspaceId)
-      const title = titleOfWorkspace(workspaceId) || workspaceId
+      const title = info && info.title ? info.title : (titleOfWorkspace(workspaceId) || workspaceId)
       const item = document.createElement('button')
       item.type = 'button'
       item.className = 'dws-switcherItem'
       item.setAttribute('role', 'menuitem')
       item.setAttribute('data-dws-switch-id', workspaceId)
       item.setAttribute('aria-current', active ? 'true' : 'false')
+      if (info && info.hasChildren) {
+        item.setAttribute('data-dws-switch-has-children', '1')
+        item.setAttribute('data-dws-switch-expanded', info.expanded ? 'true' : 'false')
+      }
       item.setAttribute('title', active ? translate('switchCurrent') + ' · ' + title : title)
       const glyph = document.createElement('span')
       glyph.className = 'dws-switcherGlyph'
@@ -912,6 +2058,7 @@ window.__ModuleLoader__.load({
       const name = document.createElement('span')
       name.className = 'dws-switcherName'
       name.textContent = title
+      if (entry.textColor) name.style.color = entry.textColor
       const mark = document.createElement('span')
       mark.className = 'dws-switcherMark'
       mark.setAttribute('aria-hidden', 'true')
@@ -930,6 +2077,7 @@ window.__ModuleLoader__.load({
       const wrap = document.createElement('div')
       wrap.className = 'dws-switcherRow'
       wrap.setAttribute('data-dws-switch-row', workspaceId)
+      wrap.style.setProperty('--dws-depth', String(depth || 0))
       wrap.appendChild(item)
       const add = document.createElement('button')
       add.type = 'button'
@@ -945,6 +2093,69 @@ window.__ModuleLoader__.load({
       setVar(add, '--dws-item-bg-strong', itemTintOf(entry.color, true))
       wrap.appendChild(add)
       return wrap
+    }
+    function switcherNode(node, activeId, depth) {
+      const wrap = document.createElement('div')
+      wrap.className = 'dws-switcherNode'
+      wrap.setAttribute('data-dws-switch-node', node.id)
+      const hasChildren = node.children.length > 0
+      const expanded = hasChildren && switcherExpanded.has(node.id)
+      const row = switcherItem(node.id, node.id === activeId, depth, {
+        title: node.title || titleOfWorkspace(node.id) || node.id,
+        hasChildren,
+        expanded,
+      })
+      const item = row.querySelector('[data-dws-switch-id]')
+      let toggle
+      if (hasChildren) {
+        toggle = document.createElement('button')
+        toggle.type = 'button'
+        toggle.className = 'dws-switcherToggle'
+        toggle.setAttribute('data-dws-switch-toggle', node.id)
+        toggle.setAttribute('aria-expanded', expanded ? 'true' : 'false')
+        toggle.setAttribute('aria-label', translate(expanded ? 'switchCollapse' : 'switchExpand') + ' · ' + node.title)
+        toggle.setAttribute('title', translate(expanded ? 'switchCollapse' : 'switchExpand'))
+        toggle.textContent = expanded ? '▾' : '▸'
+      } else {
+        toggle = document.createElement('span')
+        toggle.className = 'dws-switcherToggle dws-switcherToggleEmpty'
+        toggle.setAttribute('aria-hidden', 'true')
+        toggle.textContent = '▸'
+      }
+      row.insertBefore(toggle, item)
+      wrap.appendChild(row)
+      if (hasChildren) {
+        const kids = document.createElement('div')
+        kids.className = 'dws-switcherChildren'
+        kids.setAttribute('data-dws-switch-children', node.id)
+        if (!expanded) kids.hidden = true
+        for (const child of node.children) kids.appendChild(switcherNode(child, activeId, depth + 1))
+        wrap.appendChild(kids)
+      }
+      return wrap
+    }
+    function toggleSwitcherNode(id, forceOpen) {
+      if (switcher === null || typeof id !== 'string' || id === '') return false
+      const nodes = Array.prototype.slice.call(switcher.root.querySelectorAll('[data-dws-switch-node]'))
+      const wrapper = nodes.find(node => node.getAttribute('data-dws-switch-node') === id)
+      if (wrapper === undefined) return false
+      const kids = Array.prototype.slice.call(wrapper.children).find(child => child.getAttribute('data-dws-switch-children') === id)
+      if (kids === undefined) return false
+      const toggle = Array.prototype.slice.call(wrapper.querySelectorAll('[data-dws-switch-toggle]')).find(node => node.getAttribute('data-dws-switch-toggle') === id)
+      const item = Array.prototype.slice.call(wrapper.querySelectorAll('[data-dws-switch-id]')).find(node => node.getAttribute('data-dws-switch-id') === id)
+      const next = typeof forceOpen === 'boolean' ? forceOpen : kids.hidden
+      if (next) switcherExpanded.add(id)
+      else switcherExpanded.delete(id)
+      kids.hidden = !next
+      if (toggle) {
+        toggle.textContent = next ? '▾' : '▸'
+        toggle.setAttribute('aria-expanded', next ? 'true' : 'false')
+        const title = item ? item.getAttribute('title') || id : id
+        toggle.setAttribute('aria-label', translate(next ? 'switchCollapse' : 'switchExpand') + ' · ' + title)
+        toggle.setAttribute('title', translate(next ? 'switchCollapse' : 'switchExpand'))
+      }
+      if (item) item.setAttribute('data-dws-switch-expanded', next ? 'true' : 'false')
+      return true
     }
     /* The composer sits at the bottom edge, so the list opens upwards unless the
      * chip has no room above it. */
@@ -985,26 +2196,49 @@ window.__ModuleLoader__.load({
       root.style.setProperty('--dws-hover', dark ? 'rgba(255,255,255,.08)' : 'rgba(17,24,39,.07)')
       const head = document.createElement('div')
       head.className = 'dws-switcherHead'
-      head.textContent = translate('switchMenu')
+      const headLabel = document.createElement('span')
+      headLabel.textContent = translate('switchMenu')
+      head.appendChild(headLabel)
+      const sortButton = document.createElement('button')
+      sortButton.type = 'button'
+      sortButton.className = 'dws-switcherSort'
+      sortButton.setAttribute('data-dws-switch-sort', '1')
+      sortButton.setAttribute('aria-label', translate('autoSort'))
+      sortButton.setAttribute('title', translate('autoSort'))
+      sortButton.textContent = '⇅'
+      head.appendChild(sortButton)
       root.appendChild(head)
       const list = document.createElement('div')
       list.className = 'dws-switcherList'
-      const seen = new Set()
-      let current = null
-      for (const row of workspaceRows()) {
-        const workspaceId = rowWorkspaceId(row)
-        if (workspaceId === null || seen.has(workspaceId)) continue
-        seen.add(workspaceId)
-        const wrap = switcherItem(workspaceId, workspaceId === activeId)
-        const button = wrap.querySelector('[data-dws-switch-id]')
-        if (workspaceId === activeId) current = button
-        list.appendChild(wrap)
+      const items = workspaceItems()
+      let roots = []
+      let map = new Map()
+      if (items.length > 0) {
+        const tree = workspaceTreeOf(items)
+        roots = tree.roots
+        map = tree.map
+        let node = map.get(activeId)
+        while (node && node.parent) {
+          switcherExpanded.add(node.parent)
+          node = map.get(node.parent)
+        }
+      } else {
+        const seen = new Set()
+        for (const row of workspaceRows()) {
+          const workspaceId = rowWorkspaceId(row)
+          if (workspaceId === null || seen.has(workspaceId)) continue
+          seen.add(workspaceId)
+          roots.push({ id: workspaceId, title: titleOfWorkspace(workspaceId) || workspaceId, children: [] })
+        }
       }
+      for (const node of roots) list.appendChild(switcherNode(node, activeId, 0))
       if (list.childElementCount === 0) {
         /* No sidebar row to read from: keep the old jump instead of an empty list. */
         if (typeof activeId === 'string' && activeId !== '') scheduleReveal(activeId, false)
         return
       }
+      const current = Array.prototype.slice.call(list.querySelectorAll('[data-dws-switch-id]'))
+        .find(button => button.getAttribute('data-dws-switch-id') === activeId) || null
       root.appendChild(list)
       const hint = document.createElement('div')
       hint.className = 'dws-switcherHint'
@@ -1116,11 +2350,62 @@ window.__ModuleLoader__.load({
       return h('span', { className: className, style, 'aria-hidden': 'true' }, icon !== null ? icon : '●')
     }
 
-    function DialogCard({ payload }) {
+    function DialogCard({ payload, workspaces }) {
       const entry = effectiveEntry(payload.workspaceId)
+      const items = Array.isArray(workspaces) ? workspaces : []
+      const found = items.find(item => item !== null && item !== undefined && item.workspaceId === payload.workspaceId) || null
+      const path = typeof payload.path === 'string' && payload.path !== '' ? payload.path : (found !== null && typeof found.path === 'string' ? found.path : '')
+      const parentId = parentWorkspaceIdOf(payload.workspaceId)
+      const parentFound = parentId === null ? null : (items.find(item => item !== null && item !== undefined && item.workspaceId === parentId) || null)
+      const parentLabel = parentFound === null ? '' : workspaceItemTitle(parentFound)
+      const [colorText, setColorText] = React.useState(entry.color || '#4C8DFF')
+      const [textColorText, setTextColorText] = React.useState(entry.textColor || '')
+      const [busyTool, setBusyTool] = React.useState(null)
+      const [toolMessage, setToolMessage] = React.useState({ kind: '', text: '' })
+      React.useEffect(() => { setColorText(entry.color || '#4C8DFF') }, [entry.color])
+      React.useEffect(() => { setTextColorText(entry.textColor || '') }, [entry.textColor])
       const apply = (patch) => {
         updateEntry(payload.workspaceId, patch)
         scheduleSync()
+      }
+      const commitColor = (value) => {
+        const next = normalizeHex(value)
+        if (next === null) return false
+        apply({ color: next, inheritBg: null })
+        setColorText(next)
+        return true
+      }
+      const commitTextColor = (value) => {
+        const trimmed = String(value === null || value === undefined ? '' : value).trim()
+        if (trimmed === '') { apply({ textColor: null, inheritText: null }); setTextColorText(''); return true }
+        const next = normalizeHex(trimmed)
+        if (next === null) return false
+        apply({ textColor: next, inheritText: null })
+        setTextColorText(next)
+        return true
+      }
+      const applyAutoColor = () => {
+        const color = autoColorFor(payload.workspaceId)
+        apply({ color, textColor: readableTextColor(color), inheritBg: null, inheritText: null })
+        setToolMessage({ kind: 'ok', text: translate('autoColorDone') })
+      }
+      const applyAutoColorAll = () => {
+        updateEntries(autoColorPatches(workspaceItems().length > 0 ? workspaceItems() : items))
+        scheduleSync()
+        setToolMessage({ kind: 'ok', text: translate('autoColorAllDone') })
+      }
+      const runAutoSort = async () => {
+        if (busyTool !== null) return
+        setBusyTool('sort')
+        setToolMessage({ kind: '', text: '' })
+        try {
+          await autoSortWorkspaces()
+          setToolMessage({ kind: 'ok', text: translate('autoSortDone') })
+        } catch (error) {
+          setToolMessage({ kind: 'error', text: translate('autoSortFailed') + ' ' + errorText(error) })
+        } finally {
+          setBusyTool(null)
+        }
       }
       const iconCell = (icon) =>
         h('button', {
@@ -1140,7 +2425,18 @@ window.__ModuleLoader__.load({
           'aria-label': translate('color.' + color.id),
           title: translate('color.' + color.id),
           style: { background: color.value, color: color.value },
-          onClick: () => apply({ color: entry.color === color.value ? null : color.value }),
+          onClick: () => apply({ color: entry.color === color.value ? null : color.value, inheritBg: null }),
+        })
+      const textColorCell = (color) =>
+        h('button', {
+          type: 'button',
+          key: color.id,
+          className: 'dws-dot',
+          'aria-pressed': entry.textColor === color.value ? 'true' : 'false',
+          'aria-label': translate('textColor') + ' ' + translate('color.' + color.id),
+          title: translate('color.' + color.id),
+          style: { background: color.value, color: color.value },
+          onClick: () => apply({ textColor: entry.textColor === color.value ? null : color.value, inheritText: null }),
         })
       return h('div', {
         className: 'dws-card',
@@ -1159,16 +2455,129 @@ window.__ModuleLoader__.load({
       h('div', { className: 'dws-grid' }, withCurrentIcon(entry.icon).map(iconCell)),
       h('div', { className: 'dws-label' }, translate('color')),
       h('div', { className: 'dws-cells' }, COLORS.map(colorCell)),
+      h('div', { className: 'dws-custom' },
+        h('input', {
+          type: 'color',
+          className: 'dws-colorPicker',
+          value: /^#[0-9A-Fa-f]{6}$/.test(entry.color || '') ? entry.color : '#4C8DFF',
+          'aria-label': translate('customColor'),
+          title: translate('customColor'),
+          onChange: event => commitColor(event.target.value),
+        }),
+        h('input', {
+          type: 'text',
+          className: 'dws-customInput',
+          value: colorText,
+          placeholder: translate('hexPlaceholder'),
+          'aria-label': translate('customColor'),
+          'aria-invalid': normalizeHex(colorText) === null ? 'true' : 'false',
+          spellCheck: false,
+          onChange: event => {
+            const value = event.target.value
+            setColorText(value)
+            const next = normalizeHex(value)
+            if (next !== null) apply({ color: next, inheritBg: null })
+          },
+          onBlur: event => { if (!commitColor(event.target.value)) setColorText(entry.color || '#4C8DFF') },
+          onKeyDown: event => { if (event.key === 'Enter') { event.preventDefault(); if (commitColor(event.currentTarget.value)) event.currentTarget.blur() } },
+        }),
+      ),
+      h('div', { className: 'dws-label dws-sectionTitle' },
+        h('span', null, translate('textColor')),
+        h('button', {
+          type: 'button',
+          className: 'dws-btn dws-small',
+          'aria-pressed': entry.textColor === null && !entry.inheritText ? 'true' : 'false',
+          onClick: () => apply({ textColor: null, inheritText: null }),
+        }, translate('textColor.default')),
+      ),
+      h('div', { className: 'dws-cells' }, COLORS.map(textColorCell)),
+      h('div', { className: 'dws-custom' },
+        h('input', {
+          type: 'color',
+          className: 'dws-colorPicker',
+          value: /^#[0-9A-Fa-f]{6}$/.test(entry.textColor || '') ? entry.textColor : readableTextColor(entry.color || '#4C8DFF'),
+          'aria-label': translate('customTextColor'),
+          title: translate('customTextColor'),
+          onChange: event => {
+            const next = normalizeHex(event.target.value)
+            if (next !== null) { apply({ textColor: next, inheritText: null }); setTextColorText(next) }
+          },
+        }),
+        h('input', {
+          type: 'text',
+          className: 'dws-customInput',
+          value: textColorText,
+          placeholder: translate('hexPlaceholder'),
+          'aria-label': translate('customTextColor'),
+          'aria-invalid': textColorText.trim() !== '' && normalizeHex(textColorText) === null ? 'true' : 'false',
+          spellCheck: false,
+          onChange: event => {
+            const value = event.target.value
+            setTextColorText(value)
+            const next = normalizeHex(value)
+            if (next !== null) apply({ textColor: next, inheritText: null })
+          },
+          onBlur: event => { if (!commitTextColor(event.target.value)) setTextColorText(entry.textColor || '') },
+          onKeyDown: event => { if (event.key === 'Enter') { event.preventDefault(); if (commitTextColor(event.currentTarget.value)) event.currentTarget.blur() } },
+        }),
+      ),
+      parentId !== null
+        ? h('div', { className: 'dws-inheritBlock' },
+            h('div', { className: 'dws-label' }, translate('inherit') + (parentLabel !== '' ? ' · ' + parentLabel : '')),
+            h('div', { className: 'dws-inherit' },
+              h('button', {
+                type: 'button',
+                className: 'dws-toggle',
+                'aria-pressed': entry.inheritBg ? 'true' : 'false',
+                onClick: () => apply({ inheritBg: entry.inheritBg ? null : true }),
+              }, translate('inheritBg')),
+              h('button', {
+                type: 'button',
+                className: 'dws-toggle',
+                'aria-pressed': entry.inheritText ? 'true' : 'false',
+                onClick: () => apply({ inheritText: entry.inheritText ? null : true }),
+              }, translate('inheritText')),
+            ),
+            h('p', { className: 'dws-hint' }, translate('inheritHint')),
+          )
+        : null,
+      h('div', { className: 'dws-label' }, translate('tools')),
+      h('div', { className: 'dws-tools' },
+        h('button', { type: 'button', className: 'dws-btn dws-small', onClick: applyAutoColor }, translate('autoColor')),
+        h('button', { type: 'button', className: 'dws-btn dws-small', onClick: applyAutoColorAll }, translate('autoColorAll')),
+        h('button', { type: 'button', className: 'dws-btn dws-small', disabled: busyTool !== null, onClick: runAutoSort }, busyTool === 'sort' ? translate('autoSorting') : translate('autoSort')),
+      ),
+      toolMessage.text !== ''
+        ? h('p', { className: toolMessage.kind === 'error' ? 'dws-error' : 'dws-ok', role: toolMessage.kind === 'error' ? 'alert' : 'status' }, toolMessage.text)
+        : null,
       h('div', { className: 'dws-preview' },
         h(Badge, { entry, size: 22, className: 'dws-previewBadge' }),
-        h('span', { className: 'dws-previewText' }, payload.displayTitle || payload.workspaceId),
+        h('span', { className: 'dws-previewText', style: entry.textColor ? { color: entry.textColor } : undefined }, payload.displayTitle || payload.workspaceId),
       ),
+      path !== ''
+        ? h('div', { className: 'dws-label dws-sectionTitle' },
+            h('span', null, translate('sub.title')),
+            h('div', { className: 'dws-subActions' },
+              h('button', {
+                type: 'button',
+                className: 'dws-btn dws-small',
+                onClick: () => openDialog({ mode: 'create', workspaceId: payload.workspaceId, parentId: payload.workspaceId, path, displayTitle: payload.displayTitle }),
+              }, translate('sub.create')),
+              h('button', {
+                type: 'button',
+                className: 'dws-btn dws-small',
+                onClick: () => openDialog({ mode: 'manage', workspaceId: payload.workspaceId, parentId: payload.workspaceId, path, displayTitle: payload.displayTitle }),
+              }, translate('sub.manage')),
+            ),
+          )
+        : null,
       h('p', { className: 'dws-hint' }, translate('hint')),
       h('div', { className: 'dws-foot' },
         h('button', {
           type: 'button',
           className: 'dws-btn',
-          onClick: () => apply({ icon: null, color: null }),
+          onClick: () => apply({ icon: null, color: null, textColor: null, inheritBg: null, inheritText: null }),
         }, translate('reset')),
         h('button', {
           type: 'button',
@@ -1178,12 +2587,191 @@ window.__ModuleLoader__.load({
       ))
     }
 
+    /* Manage sub-workspaces under one Project: create a child folder, rename
+     * an existing child, or remove one from the list (the folder is kept). */
+    function ManagerCard({ payload, workspaces }) {
+      const mode = payload.mode === 'create' ? 'create' : 'manage'
+      const items = Array.isArray(workspaces) ? workspaces : []
+      const parentId = payload.parentId || payload.workspaceId
+      const parent = items.find(item => item !== null && item !== undefined && item.workspaceId === parentId) || null
+      const parentPath = typeof payload.path === 'string' && payload.path !== '' ? payload.path : (parent !== null && typeof parent.path === 'string' ? parent.path : '')
+      const info = childrenOfWorkspace(workspaces, parentId, parentPath)
+      const parentTitle = payload.displayTitle || (parent !== null && (parent.title || parent.workspaceId)) || payload.workspaceId
+      const [name, setName] = React.useState('')
+      const [busy, setBusy] = React.useState(null)
+      const [renaming, setRenaming] = React.useState(null)
+      const [renameValue, setRenameValue] = React.useState('')
+      const [removing, setRemoving] = React.useState(null)
+      const [message, setMessage] = React.useState({ kind: '', text: '' })
+      const report = (kind, text) => setMessage({ kind, text })
+      const submitCreate = async (event) => {
+        if (event) event.preventDefault()
+        const value = name.trim()
+        const key = childNameKey(value)
+        if (key !== null) { report('error', translate(key)); return }
+        if (busy !== null) return
+        const picker = serviceOf('uiWorkspace')
+        const service = serviceOf('workspaces')
+        if (picker === null || picker === undefined || typeof picker.createDirectory !== 'function') { report('error', translate('sub.noPicker')); return }
+        if (service === null || service === undefined || typeof service.create !== 'function') { report('error', translate('sub.noService')); return }
+        if (!info.path) { report('error', translate('sub.noPath')); return }
+        if (info.children.some(child => baseNameOf(child.item.path || '').toLowerCase() === value.toLowerCase())) {
+          report('error', translate('sub.exists'))
+          return
+        }
+        setBusy('create')
+        report('', '')
+        try {
+          let childPath = await picker.createDirectory(info.path, value)
+          if (typeof childPath !== 'string' || childPath === '') childPath = normalizePath(info.path) + '/' + value
+          const created = await service.create({ path: childPath })
+          if (created !== null && created !== undefined && created.ok === false) throw created.error || new Error(translate('sub.createFailed'))
+          setName('')
+          report('ok', translate('sub.created') + value)
+        } catch (error) {
+          report('error', translate('sub.createFailed') + ' ' + errorText(error))
+        } finally {
+          setBusy(null)
+        }
+      }
+      const submitRename = async (item) => {
+        const value = renameValue.trim()
+        const key = childNameKey(value)
+        if (key !== null) { report('error', translate(key)); return }
+        if (busy !== null) return
+        const service = serviceOf('workspaces')
+        if (service === null || service === undefined || typeof service.rename !== 'function') { report('error', translate('sub.noService')); return }
+        setBusy('rename:' + item.workspaceId)
+        report('', '')
+        try {
+          const renamed = await service.rename(item.workspaceId, value)
+          if (renamed !== null && renamed !== undefined && renamed.ok === false) throw renamed.error || new Error(translate('sub.failed'))
+          setRenaming(null)
+          report('ok', translate('sub.renamed'))
+        } catch (error) {
+          report('error', translate('sub.failed') + ' ' + errorText(error))
+        } finally {
+          setBusy(null)
+        }
+      }
+      const removeItem = async (item) => {
+        if (busy !== null) return
+        if (removing !== item.workspaceId) { setRemoving(item.workspaceId); report('', ''); return }
+        const service = serviceOf('workspaces')
+        if (service === null || service === undefined || typeof service.delete !== 'function') { report('error', translate('sub.noService')); return }
+        setBusy('remove:' + item.workspaceId)
+        report('', '')
+        try {
+          const removed = await service.delete(item.workspaceId)
+          if (removed !== null && removed !== undefined && removed.ok === false) throw removed.error || new Error(translate('sub.failed'))
+          setRemoving(null)
+          report('ok', translate('sub.removed'))
+        } catch (error) {
+          report('error', translate('sub.failed') + ' ' + errorText(error))
+        } finally {
+          setBusy(null)
+        }
+      }
+      const startRename = (item) => {
+        setRenaming(item.workspaceId)
+        setRenameValue(baseNameOf(item.path || '') || item.title || '')
+        report('', '')
+      }
+      const row = ({ item, depth }) => {
+        const label = item.title || baseNameOf(item.path || '') || item.workspaceId
+        const isRenaming = renaming === item.workspaceId
+        const isRemoving = removing === item.workspaceId
+        return h('div', {
+          key: item.workspaceId,
+          className: 'dws-treeRow',
+          style: { paddingLeft: Math.min(depth, 6) * 14 + 'px' },
+        },
+        h('div', { className: 'dws-row' },
+          isRenaming
+            ? [
+                h('input', {
+                  key: 'input',
+                  className: 'dws-input',
+                  value: renameValue,
+                  'aria-label': translate('sub.rename'),
+                  onChange: event => setRenameValue(event.target.value),
+                  onKeyDown: event => {
+                    if (event.key === 'Enter') { event.preventDefault(); submitRename(item) }
+                    else if (event.key === 'Escape') { setRenaming(null) }
+                  },
+                }),
+                h('button', { key: 'save', type: 'button', className: 'dws-btn dws-small dws-btnPrimary', disabled: busy !== null, onClick: () => submitRename(item) }, translate('sub.save')),
+                h('button', { key: 'cancel', type: 'button', className: 'dws-btn dws-small', onClick: () => setRenaming(null) }, translate('sub.cancel')),
+              ]
+            : [
+                h('div', { key: 'main', className: 'dws-rowMain' },
+                  h('span', { className: 'dws-rowTitle' }, label),
+                  h('span', { className: 'dws-rowPath' }, item.path || ''),
+                ),
+                h('button', {
+                  key: 'create',
+                  type: 'button',
+                  className: 'dws-btn dws-small',
+                  onClick: () => openDialog({ mode: 'create', workspaceId: payload.workspaceId, parentId: item.workspaceId, path: item.path, displayTitle: item.title || baseNameOf(item.path || '') }),
+                }, translate('sub.create')),
+                h('button', { key: 'rename', type: 'button', className: 'dws-btn dws-small', onClick: () => startRename(item) }, translate('sub.rename')),
+                h('button', { key: 'remove', type: 'button', className: 'dws-btn dws-small dws-danger', disabled: busy !== null, onClick: () => removeItem(item) }, isRemoving ? translate('sub.confirmRemove') : translate('sub.remove')),
+              ],
+        ))
+      }
+      return h('div', {
+        className: 'dws-card',
+        tabIndex: -1,
+        role: 'dialog',
+        'aria-modal': 'true',
+        'aria-label': translate('sub.title'),
+        onClick: event => event.stopPropagation(),
+      },
+      h('div', { className: 'dws-head' },
+        h('h2', { className: 'dws-title' }, mode === 'create' ? translate('sub.createTitle') : translate('sub.manageTitle')),
+        h('p', { className: 'dws-sub' }, parentTitle),
+      ),
+      h('p', { className: 'dws-hint' }, translate('sub.viewHint')),
+      mode === 'create'
+        ? h('form', { className: 'dws-row', onSubmit: submitCreate },
+            h('input', {
+              className: 'dws-input',
+              value: name,
+              placeholder: translate('sub.namePlaceholder'),
+              'aria-label': translate('sub.namePlaceholder'),
+              onChange: event => setName(event.target.value),
+            }),
+            h('button', { type: 'submit', className: 'dws-btn dws-btnPrimary', disabled: busy !== null }, busy === 'create' ? translate('sub.working') : translate('sub.create')),
+          )
+        : null,
+      mode === 'create'
+        ? h('p', { className: 'dws-hint' }, translate('sub.createHint'))
+        : h('div', { className: 'dws-list' },
+            info.children.length === 0
+              ? h('p', { className: 'dws-empty' }, translate('sub.empty'))
+              : info.children.map(row),
+          ),
+      message.text !== ''
+        ? h('p', { className: message.kind === 'error' ? 'dws-error' : 'dws-ok', role: message.kind === 'error' ? 'alert' : 'status' }, message.text)
+        : null,
+      h('div', { className: 'dws-foot' },
+        h('button', { type: 'button', className: 'dws-btn dws-btnPrimary', onClick: closeDialog }, translate('done')),
+      ))
+    }
+
     function Overlay() {
       const [, bump] = React.useState(0)
       React.useEffect(() => {
         const off = subscribe(() => bump(value => value + 1))
         return off
       }, [])
+      React.useEffect(() => {
+        const service = serviceOf('workspaces')
+        const store = service === null || service === undefined ? null : service.list
+        if (store === null || store === undefined || typeof store.subscribe !== 'function') return undefined
+        return store.subscribe(() => bump(value => value + 1))
+      }, [])
+      const workspaces = workspaceItems()
       const current = dialog
       React.useEffect(() => {
         if (current === null) return undefined
@@ -1221,7 +2809,7 @@ window.__ModuleLoader__.load({
           className: 'dws-backdrop',
           style: { pointerEvents: 'auto' },
           onClick: closeDialog,
-        }, h(DialogCard, { payload: current })))
+        }, h(current.mode === 'create' || current.mode === 'manage' ? ManagerCard : DialogCard, { payload: current, workspaces })))
       }
       return h('div', { className: 'dws-root', style: { pointerEvents: 'none' } }, children)
     }
@@ -1265,7 +2853,7 @@ window.__ModuleLoader__.load({
         },
       },
       h('span', { className: 'dws-chipGlyph', 'aria-hidden': 'true' }, entry.icon !== null ? entry.icon : '●'),
-      h('span', { className: 'dws-chipLabel' }, title))
+      h('span', { className: 'dws-chipLabel', style: entry.textColor ? { color: entry.textColor } : undefined }, title))
     }
 
     /* ---------------------------------------------------------- style + DOM */
@@ -1293,7 +2881,7 @@ window.__ModuleLoader__.load({
         || el.closest('[role="menu"]') !== null
     }
     function isOwnDecoration(el) {
-      return el.closest('.dws-switcher, .dws-root') !== null
+      return el.closest('.dws-switcher, .dws-root, [data-dws-follow-panel]') !== null
         || el.hasAttribute('data-dws-turn-chip')
         || el.hasAttribute('data-dws-input-chip')
         || el.hasAttribute('data-dws-menu-item')
@@ -1340,13 +2928,14 @@ window.__ModuleLoader__.load({
         childList: true,
         subtree: true,
         attributes: true,
-        attributeFilter: ['class', 'data-row-key', 'style'],
+        attributeFilter: ['class', 'data-row-key', 'style', 'aria-selected'],
       })
       return observer
     }
 
     function teardownDom() {
       closeSwitcher(false)
+      stopFollowFireworks()
       if (syncFrame !== 0) {
         window.cancelAnimationFrame(syncFrame)
         syncFrame = 0
@@ -1355,6 +2944,8 @@ window.__ModuleLoader__.load({
         dropAttr(row, 'data-dws-row')
         dropAttr(row, 'data-dws-active')
         dropAttr(row, 'data-dws-auto')
+        dropAttr(row, 'data-dws-text')
+        row.style.removeProperty('--dws-title')
         row.style.removeProperty('--dws-accent')
         row.style.removeProperty('--dws-accent-soft')
         const folder = folderSpan(row)
@@ -1376,6 +2967,13 @@ window.__ModuleLoader__.load({
       for (const button of document.querySelectorAll('[data-dws-pick-title]')) dropAttr(button, 'data-dws-pick-title')
       for (const chip of document.querySelectorAll('[data-dws-turn-chip]')) chip.remove()
       for (const chip of document.querySelectorAll('[data-dws-input-chip]')) chip.remove()
+      for (const panel of document.querySelectorAll('[data-dws-running-panel]')) panel.remove()
+      for (const panel of document.querySelectorAll('[data-dws-follow-panel]')) panel.remove()
+      for (const panel of document.querySelectorAll('[data-dws-follow-panel]')) panel.remove()
+      followedSet = null
+      followCollapsedValue = null
+      followColorOverrides = null
+      followPaletteOpen = false
     }
 
     const en = {
@@ -1392,18 +2990,104 @@ window.__ModuleLoader__.load({
       reset: 'Reset',
       done: 'Done',
       hint: 'Every project gets a colour automatically; pick an icon or another colour to override it. The session block of every project in the sidebar is tinted with that colour. Stored on this machine only.',
+      textColor: 'Title text color',
+      'textColor.default': 'Default',
+      customColor: 'Custom color',
+      customTextColor: 'Custom title text color',
+      hexPlaceholder: '#RRGGBB',
+      inherit: 'Follow parent project',
+      inheritBg: 'Background from parent',
+      inheritText: 'Text color from parent',
+      inheritHint: 'When enabled, this sub-workspace follows the parent workspace colors. Turning it off restores this project own colors.',
+      runningTitle: 'Running now',
+      runningNow: 'Running',
+      runningWaiting: 'Waiting',
+      runningApproval: 'Needs approval',
+      runningPlanReview: 'Plan review',
+      runningQuestion: 'Needs answer',
+      runningUntitled: 'Untitled conversation',
+      runningOpen: 'Open conversation',
+      followTitle: 'Followed conversations',
+      followWaiting: 'Waiting for your reply',
+      followRunning: 'Running',
+      followUnread: 'Completed · unread',
+      followCurrent: 'Current conversation',
+      followEmpty: 'No conversations need your attention.',
+      followCollapse: 'Collapse followed conversations',
+      followExpand: 'Expand followed conversations',
+      followColors: 'Group colours',
+      followCustomColor: 'Custom colour',
+      followResetColor: 'Reset to default',
+      tools: 'Utilities',
+      autoColor: 'Auto color this project',
+      autoColorAll: 'Auto color all projects',
+      autoColorDone: 'Applied an automatic color.',
+      autoColorAllDone: 'Applied automatic colors to all projects.',
+      autoSort: 'Auto sort workspaces',
+      autoSorting: 'Sorting…',
+      autoSortDone: 'Workspaces sorted.',
+      autoSortFailed: 'Could not sort workspaces.',
+      switchExpand: 'Show sub-workspaces',
+      switchCollapse: 'Hide sub-workspaces',
+      'sub.title': 'Sub-workspaces',
+      'sub.create': 'New sub-workspace',
+      'sub.manage': 'Manage sub-workspaces',
+      'sub.createTitle': 'New sub-workspace',
+      'sub.manageTitle': 'Manage sub-workspaces',
+      'sub.viewHint': 'Sub-workspaces live inside this workspace. If the sidebar still shows workspaces flat, switch the grouping option to "Workspace tree" to see nested folders; anything added here appears right away.',
+      'sub.createHint': 'Creates a folder inside this workspace and adds it as a sub-workspace. You can create more sub-workspaces inside it.',
+      'sub.namePlaceholder': 'Folder name',
+      'sub.working': 'Working…',
+      'sub.noPath': 'This workspace has no local path, so sub-workspaces cannot be managed here.',
+      'sub.noPicker': 'This client cannot create folders.',
+      'sub.noService': 'Workspace service unavailable.',
+      'sub.createFailed': 'Could not create the folder.',
+      'sub.failed': 'Operation failed.',
+      'sub.created': 'Created ',
+      'sub.exists': 'A sub-workspace with this name already exists.',
+      'sub.nameRequired': 'Enter a folder name.',
+      'sub.nameInvalid': 'Enter a valid folder name.',
+      'sub.nameChars': 'A name cannot contain \\ / : * ? " < > |',
+      'sub.nameTrailing': 'A name cannot end with a space or a dot.',
+      'sub.empty': 'No sub-workspaces yet.',
+      'sub.rename': 'Rename',
+      'sub.save': 'Save',
+      'sub.cancel': 'Cancel',
+      'sub.remove': 'Remove',
+      'sub.removeConfirm': 'Remove this workspace from the list? The folder is kept.',
+      'sub.confirmRemove': 'Confirm remove',
+      'sub.removed': 'Removed.',
+      'sub.renamed': 'Renamed.',
       'color.blue': 'Blue',
+      'color.sky': 'Sky',
       'color.cyan': 'Cyan',
       'color.teal': 'Teal',
+      'color.mint': 'Mint',
       'color.green': 'Green',
+      'color.forest': 'Forest',
       'color.lime': 'Lime',
+      'color.olive': 'Olive',
+      'color.yellow': 'Yellow',
       'color.amber': 'Amber',
+      'color.gold': 'Gold',
       'color.orange': 'Orange',
+      'color.peach': 'Peach',
+      'color.coral': 'Coral',
       'color.red': 'Red',
+      'color.crimson': 'Crimson',
+      'color.rose': 'Rose',
       'color.pink': 'Pink',
+      'color.magenta': 'Magenta',
       'color.grape': 'Grape',
+      'color.plum': 'Plum',
       'color.violet': 'Violet',
+      'color.indigo': 'Indigo',
+      'color.navy': 'Navy',
+      'color.steel': 'Steel',
+      'color.brown': 'Brown',
+      'color.sand': 'Sand',
       'color.slate': 'Slate',
+      'color.charcoal': 'Charcoal',
     }
     const zh = {
       title: '项目图标与颜色',
@@ -1419,18 +3103,104 @@ window.__ModuleLoader__.load({
       reset: '恢复默认',
       done: '完成',
       hint: '每个项目都会自动分到一个颜色，也可以换图标或换颜色。侧栏里每个项目的会话区域会用它自己的颜色淡淡着色。只保存在这台电脑上。',
+      textColor: '标题文字颜色',
+      'textColor.default': '默认',
+      customColor: '自定义颜色',
+      customTextColor: '自定义标题文字颜色',
+      hexPlaceholder: '#RRGGBB',
+      inherit: '跟随父工作区',
+      inheritBg: '背景色继承父工作区',
+      inheritText: '文字色继承父工作区',
+      inheritHint: '开启后会使用父工作区的颜色；关闭则恢复这个子工作区自己的颜色。',
+      runningTitle: '正在运行',
+      runningNow: '运行中',
+      runningWaiting: '等待回复',
+      runningApproval: '等待确认',
+      runningPlanReview: '等待审查',
+      runningQuestion: '等待回答',
+      runningUntitled: '未命名会话',
+      runningOpen: '打开会话',
+      followTitle: '关注会话',
+      followWaiting: '等待我回复',
+      followRunning: '正在执行',
+      followUnread: '已完成未读',
+      followCurrent: '当前会话',
+      followEmpty: '暂无需要关注的会话',
+      followCollapse: '收起关注会话',
+      followExpand: '展开关注会话',
+      followColors: '分组颜色',
+      followCustomColor: '自定义颜色',
+      followResetColor: '恢复默认',
+      tools: '快捷工具',
+      autoColor: '自动调整当前配色',
+      autoColorAll: '一键设置全部配色',
+      autoColorDone: '已按工作区自动配色。',
+      autoColorAllDone: '已为全部工作区自动配色。',
+      autoSort: '一键自动排序',
+      autoSorting: '排序中…',
+      autoSortDone: '工作区已自动排序。',
+      autoSortFailed: '自动排序失败。',
+      switchExpand: '展开子工作区',
+      switchCollapse: '收起子工作区',
+      'sub.title': '子工作区',
+      'sub.create': '新建子工作区',
+      'sub.manage': '管理子工作区',
+      'sub.createTitle': '新建子工作区',
+      'sub.manageTitle': '管理子工作区',
+      'sub.viewHint': '子工作区建在当前工作区内部。若侧栏仍按工作区平铺显示，请在侧栏视图选项里把分组方式切换为「按工作区树」，就能看到文件夹层层嵌套；这里新建后会立即出现。',
+      'sub.createHint': '会在当前工作区内新建一个文件夹，并作为它的子工作区加入列表；之后还可以继续在子工作区里新建子工作区。',
+      'sub.namePlaceholder': '文件夹名',
+      'sub.working': '处理中…',
+      'sub.noPath': '这个工作区没有本地路径，无法在这里管理子工作区。',
+      'sub.noPicker': '当前客户端不支持创建文件夹。',
+      'sub.noService': '工作区服务不可用。',
+      'sub.createFailed': '创建文件夹失败。',
+      'sub.failed': '操作失败。',
+      'sub.created': '已创建 ',
+      'sub.exists': '已经有同名的子工作区。',
+      'sub.nameRequired': '请输入文件夹名。',
+      'sub.nameInvalid': '请输入有效的文件夹名。',
+      'sub.nameChars': '名称不能包含 \\ / : * ? " < > |',
+      'sub.nameTrailing': '名称不能以空格或点结尾。',
+      'sub.empty': '还没有子工作区。',
+      'sub.rename': '重命名',
+      'sub.save': '保存',
+      'sub.cancel': '取消',
+      'sub.remove': '移除',
+      'sub.removeConfirm': '从列表移除这个工作区？文件夹会被保留。',
+      'sub.confirmRemove': '确认移除',
+      'sub.removed': '已移除。',
+      'sub.renamed': '已重命名。',
       'color.blue': '蓝',
+      'color.sky': '天蓝',
       'color.cyan': '青',
       'color.teal': '蓝绿',
+      'color.mint': '薄荷绿',
       'color.green': '绿',
+      'color.forest': '森林绿',
       'color.lime': '黄绿',
+      'color.olive': '橄榄绿',
+      'color.yellow': '黄',
       'color.amber': '琥珀',
+      'color.gold': '金',
       'color.orange': '橙',
+      'color.peach': '桃橙',
+      'color.coral': '珊瑚红',
       'color.red': '红',
+      'color.crimson': '深红',
+      'color.rose': '玫瑰粉',
       'color.pink': '粉',
+      'color.magenta': '洋红',
       'color.grape': '葡萄紫',
+      'color.plum': '梅子紫',
       'color.violet': '紫罗兰',
+      'color.indigo': '靛蓝',
+      'color.navy': '海军蓝',
+      'color.steel': '钢蓝',
+      'color.brown': '棕',
+      'color.sand': '沙色',
       'color.slate': '灰',
+      'color.charcoal': '炭灰',
     }
 
     const ja = {
@@ -1527,6 +3297,31 @@ window.__ModuleLoader__.load({
       acc['color.' + color.id] = color.id.charAt(0).toUpperCase() + color.id.slice(1)
       return acc
     }, {})
+    const extraStrings = {
+      inherit: en.inherit,
+      inheritBg: en.inheritBg,
+      inheritText: en.inheritText,
+      inheritHint: en.inheritHint,
+      runningTitle: en.runningTitle,
+      runningNow: en.runningNow,
+      runningWaiting: en.runningWaiting,
+      runningApproval: en.runningApproval,
+      runningPlanReview: en.runningPlanReview,
+      runningQuestion: en.runningQuestion,
+      runningUntitled: en.runningUntitled,
+      runningOpen: en.runningOpen,
+      followTitle: en.followTitle,
+      followWaiting: en.followWaiting,
+      followRunning: en.followRunning,
+      followUnread: en.followUnread,
+      followCurrent: en.followCurrent,
+      followEmpty: en.followEmpty,
+      followCollapse: en.followCollapse,
+      followExpand: en.followExpand,
+      followColors: en.followColors,
+      followCustomColor: en.followCustomColor,
+      followResetColor: en.followResetColor,
+    }
 
     function warn(error, label) {
       if (typeof console !== 'undefined') console.warn('[workspace-decor] ' + label, error)
@@ -1536,6 +3331,7 @@ window.__ModuleLoader__.load({
     }
 
     function apply(ctx) {
+      runtime = { ctx }
       const locale = ctx.locale
       const t = locale && typeof locale.bind === 'function'
         ? locale.bind(NS)
@@ -1544,12 +3340,12 @@ window.__ModuleLoader__.load({
       ctx.effect(() => (locale ? locale.register(NS, {
         en,
         zh,
-        ja: { ...ja, ...colorNames },
-        es: { ...es, ...colorNames },
-        fr: { ...fr, ...colorNames },
-        de: { ...de, ...colorNames },
-        ru: { ...ru, ...colorNames },
-        pt: { ...pt, ...colorNames },
+        ja: { ...ja, ...colorNames, ...extraStrings },
+        es: { ...es, ...colorNames, ...extraStrings },
+        fr: { ...fr, ...colorNames, ...extraStrings },
+        de: { ...de, ...colorNames, ...extraStrings },
+        ru: { ...ru, ...colorNames, ...extraStrings },
+        pt: { ...pt, ...colorNames, ...extraStrings },
       }) : null), 'workspace-decor: strings')
       ctx.effect(() => {
         const style = installStyle('dsh-workspace-decor/decor.css')
@@ -1557,6 +3353,60 @@ window.__ModuleLoader__.load({
         const onClick = (event) => {
           if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
           if (typeof event.target.closest === 'function') {
+            const paletteToggle = event.target.closest('[data-dws-follow-palette]')
+            if (paletteToggle !== null) {
+              event.preventDefault()
+              event.stopPropagation()
+              followPaletteOpen = !followPaletteOpen
+              if (followPaletteOpen && followIsCollapsed()) {
+                followCollapsedValue = false
+                try { window.localStorage.setItem(FOLLOW_COLLAPSED_KEY, '0') } catch (error) { /* storage unavailable */ }
+              }
+              scheduleSync()
+              return
+            }
+            const followSwatch = event.target.closest('[data-dws-follow-swatch]')
+            if (followSwatch !== null) {
+              event.preventDefault()
+              event.stopPropagation()
+              setFollowColor(followSwatch.getAttribute('data-dws-follow-swatch'), followSwatch.getAttribute('data-dws-follow-color'))
+              return
+            }
+            const followReset = event.target.closest('[data-dws-follow-color-reset]')
+            if (followReset !== null) {
+              event.preventDefault()
+              event.stopPropagation()
+              resetFollowColor(followReset.getAttribute('data-dws-follow-color-reset'))
+              return
+            }
+            const followToggle = event.target.closest('[data-dws-follow-toggle]')
+            if (followToggle !== null) {
+              event.preventDefault()
+              event.stopPropagation()
+              followCollapsedValue = !followIsCollapsed()
+              try { window.localStorage.setItem(FOLLOW_COLLAPSED_KEY, followCollapsedValue ? '1' : '0') } catch (error) { /* storage unavailable */ }
+              scheduleSync()
+              return
+            }
+            const followItem = event.target.closest('[data-dws-follow-session]')
+            if (followItem !== null) {
+              event.preventDefault()
+              event.stopPropagation()
+              const followId = followItem.getAttribute('data-dws-follow-session')
+              if (switcher !== null) closeSwitcher(false)
+              if (followId) {
+                const followUi = serviceOf('uiWorkspace')
+                if (followUi !== null && followUi !== undefined && typeof followUi.openSession === 'function') {
+                  try {
+                    const followResult = followUi.openSession(followId)
+                    if (followResult !== null && followResult !== undefined && typeof followResult.catch === 'function') {
+                      followResult.catch(error => warn(error, 'open followed session'))
+                    }
+                  } catch (error) { warn(error, 'open followed session') }
+                }
+              }
+              return
+            }
             const picked = event.target.closest('[data-dws-menu-item]')
             if (picked !== null) {
               let pickedId = picked.getAttribute('data-dws-menu-id')
@@ -1567,11 +3417,47 @@ window.__ModuleLoader__.load({
               }
               scheduleReveal(pickedId)
             }
+            const pickedSort = event.target.closest('[data-dws-switch-sort]')
+            if (pickedSort !== null) {
+              event.preventDefault()
+              event.stopPropagation()
+              if (pickedSort.disabled || pickedSort.getAttribute('data-dws-sorting') === '1') return
+              pickedSort.disabled = true
+              pickedSort.setAttribute('data-dws-sorting', '1')
+              const originalLabel = pickedSort.getAttribute('aria-label')
+              autoSortWorkspaces().then(() => {
+                const chip = switcher === null ? null : switcher.chip
+                closeSwitcher(false)
+                if (chip !== null && chip !== undefined && chip.isConnected) openSwitcher(chip)
+              }).catch(error => {
+                pickedSort.disabled = false
+                pickedSort.removeAttribute('data-dws-sorting')
+                if (pickedSort.isConnected) {
+                  pickedSort.setAttribute('title', translate('autoSortFailed') + ' ' + errorText(error))
+                  pickedSort.setAttribute('aria-label', translate('autoSortFailed') + ' ' + errorText(error))
+                } else if (originalLabel) {
+                  warn(error, 'auto sort')
+                }
+              })
+              return
+            }
+            const pickedToggle = event.target.closest('[data-dws-switch-toggle]')
+            if (pickedToggle !== null) {
+              event.preventDefault()
+              event.stopPropagation()
+              toggleSwitcherNode(pickedToggle.getAttribute('data-dws-switch-toggle'))
+              return
+            }
             const pickedSwitch = event.target.closest('[data-dws-switch-id]')
             if (pickedSwitch !== null) {
               event.preventDefault()
               event.stopPropagation()
               const nextId = pickedSwitch.getAttribute('data-dws-switch-id')
+              if (pickedSwitch.getAttribute('data-dws-switch-has-children') === '1'
+                && pickedSwitch.getAttribute('data-dws-switch-expanded') !== 'true') {
+                toggleSwitcherNode(nextId, true)
+                return
+              }
               closeSwitcher(false)
               pickWorkspace(nextId)
               return
@@ -1609,8 +3495,18 @@ window.__ModuleLoader__.load({
           openDialog({ workspaceId, displayTitle: title === null ? undefined : title.textContent })
         }
         document.addEventListener('click', onClick, true)
+        const onFollowColorInput = (event) => {
+          const target = event.target
+          if (target === null || target === undefined || typeof target.matches !== 'function') return
+          if (!target.matches('[data-dws-follow-color-input]')) return
+          if (target.closest('[' + FOLLOW_PANEL_ATTR + ']') === null) return
+          setFollowColor(target.getAttribute('data-dws-follow-color-input'), target.value)
+        }
+        document.addEventListener('input', onFollowColorInput, true)
+        document.addEventListener('change', onFollowColorInput, true)
         const stepSwitcherFocus = (delta) => {
           const items = Array.prototype.slice.call(switcher.root.querySelectorAll('[data-dws-switch-id]'))
+            .filter(item => item.closest('[hidden]') === null)
           if (items.length === 0) return
           const index = items.indexOf(document.activeElement)
           const next = index < 0 ? 0 : (index + delta + items.length) % items.length
@@ -1659,12 +3555,31 @@ window.__ModuleLoader__.load({
         const offTheme = ctx.on('theme/change', () => {
           scheduleSync()
         })
+        const storeDisposers = []
+        const watchStore = (store, label) => {
+          if (store === null || store === undefined || typeof store.subscribe !== 'function') return
+          try {
+            const off = store.subscribe(() => scheduleSync())
+            if (typeof off === 'function') storeDisposers.push(off)
+          } catch (error) { warn(error, label) }
+        }
+        const uiService = serviceOf('uiSession')
+        watchStore(uiService !== null && uiService !== undefined ? uiService.sessionStatus : null, 'watch session status')
+        const sessionService = serviceOf('sessions')
+        watchStore(sessionService !== null && sessionService !== undefined ? sessionService.list : null, 'watch sessions')
+        const workspaceService = serviceOf('workspaces')
+        watchStore(workspaceService !== null && workspaceService !== undefined ? workspaceService.list : null, 'watch workspaces')
         return () => {
           document.removeEventListener('click', onClick, true)
+          document.removeEventListener('input', onFollowColorInput, true)
+          document.removeEventListener('change', onFollowColorInput, true)
           document.removeEventListener('keydown', onKeyDown, true)
           window.removeEventListener('scroll', onDismiss, true)
           window.removeEventListener('resize', onDismiss)
           window.removeEventListener('resize', onResize)
+          for (const off of storeDisposers) {
+            try { off() } catch (error) { /* already gone */ }
+          }
           observer.disconnect()
           offTheme()
           teardownDom()
@@ -1689,12 +3604,30 @@ window.__ModuleLoader__.load({
         id: 'workspace.decor',
         target: 'workspace',
         order: 180,
-        resolve: ({ workspaceId, displayTitle }) => [{
-          id: 'decor',
-          label: t('menu'),
-          icon: { key: 'workspace.decor' },
-          run: () => openDialog({ workspaceId, displayTitle }),
-        }],
+        resolve: ({ workspaceId, displayTitle }) => {
+          const found = workspaceItems().find(item => item !== null && item !== undefined && item.workspaceId === workspaceId) || null
+          const path = found !== null && typeof found.path === 'string' ? found.path : undefined
+          const title = displayTitle || (found !== null ? found.title || found.workspaceId : workspaceId)
+          const payload = { workspaceId, displayTitle: title, path, parentId: workspaceId }
+          return [
+            {
+              id: 'decor',
+              label: t('menu'),
+              icon: { key: 'workspace.decor' },
+              run: () => openDialog(payload),
+            },
+            {
+              id: 'sub-workspace-manage',
+              label: t('sub.manage'),
+              run: () => openDialog({ ...payload, mode: 'manage' }),
+            },
+            {
+              id: 'sub-workspace-create',
+              label: t('sub.create'),
+              run: () => openDialog({ ...payload, mode: 'create' }),
+            },
+          ]
+        },
       })), 'workspace-decor: context menu')
       ctx.effect(() => safe('session chip', () => ctx.slots.inject('conversation.session.header.utilities', () => ctx.slots.register({
         name: 'conversation.session.header.utilities',
@@ -1712,7 +3645,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'contextMenus', 'locale'],
+      inject: ['slots', 'contextMenus', 'locale', 'workspaces', 'uiWorkspace', 'sessions', 'uiSession'],
       apply,
     }
   },

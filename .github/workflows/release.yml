@@ -6,6 +6,7 @@ on:
     paths:
       - ".github/workflows/release.yml"
       - ".github/release-assets/dsh-workspace-decor-0.12.0.zip"
+      - ".github/release-notes-v0.12.0.md"
   workflow_dispatch:
 
 permissions:

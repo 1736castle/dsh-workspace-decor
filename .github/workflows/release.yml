@@ -22,18 +22,35 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
+          set -uo pipefail
+          : > gh-error.log
           VERSION="$(node -p "require('./package.json').version")"
           TAG="v${VERSION}"
           ASSET=".github/release-assets/dsh-workspace-decor-${VERSION}.zip"
           test -f "$ASSET"
-          printf '%s  %s\n' '81e9e4f6b8f297b4e7bae392a9582dded10d3e40c1487ec4deccdb73401b17cc' "$ASSET" | sha256sum -c -
+          printf 'node=%s gh=%s\n' "$(node --version)" "$(gh --version | head -n 1)" >> gh-error.log
+          printf '%s  %s\n' '81e9e4f6b8f297b4e7bae392a9582dded10d3e40c1487ec4deccdb73401b17cc' "$ASSET" | sha256sum -c - >> gh-error.log 2>&1 || { echo 'ARTIFACT_HASH_FAILED' >> gh-error.log; cat gh-error.log; exit 1; }
+          set +e
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$ASSET" --clobber
+            gh release upload "$TAG" "$ASSET" --clobber >> gh-error.log 2>&1
           else
             gh release create "$TAG" "$ASSET" \
               --title "dsh-workspace-decor v${VERSION}" \
               --notes-file ".github/release-notes-v${VERSION}.md" \
-              --verify-tag
+              --verify-tag >> gh-error.log 2>&1
           fi
+          RC=$?
+          set -e
+          echo "publish exit code: ${RC}" >> gh-error.log
+          cat gh-error.log
+          test "$RC" -eq 0
           gh release view "$TAG" --json url,isDraft,tagName,publishedAt,assets
+      - name: Show failure diagnostic
+        if: failure()
+        run: |
+          {
+            echo '### Release workflow diagnostic'
+            echo '```text'
+            cat gh-error.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

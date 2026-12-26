@@ -61,7 +61,16 @@ plugin_manager  action: install_bundle  target: <this folder>
 plugin_manager  action: remove_bundle   target: dsh-workspace-decor   (before a new version)
 ```
 
-An already running window picks the enabled bundle up without a restart: the host pushes the changed module graph and the page re-fetches the bundle on its own.
+The browser-side styles and UI reload on a page refresh, but the workspace-move route added in 0.11.0 lives in the host half. After installing or updating, fully quit and reopen the DSH desktop app so the new host process mounts the route. A page refresh alone leaves the old host without `/workspace-decor/move`, and the dialog receives an unavailable error on preview or submit.
+
+## Moving an existing workspace
+
+- The feature has a browser half and a host half. `client.js` adds **Move to another workspace…** to its own context menu, lists valid parent workspaces from the currently available ones (excluding the source and its descendants), and uses a preview request when a target is selected. The dialog shows the old path → new path and warnings; only the explicit confirm action submits a write. Cancelling sends no write request. Errors are translated by `code`; unknown errors retain their original text rather than exposing a technical stack to the user.
+- The host half is `lib/move-workspace.js`; `index.js` registers `POST /workspace-decor/move` through a Cordis effect. Requests must carry the custom header `x-dsh-workspace-decor-move`, and the route also checks same-origin/local access and JSON body size. It is not a general-purpose file operation API.
+- At commit the engine rechecks source and target paths, registry version, that the parent is neither the workspace itself nor one of its descendants, that both paths are folders on the same volume, that the target is writable, and that no same-name entry already exists there. It reads DSH's workspaces and active session/task state and refuses while an active session uses the source or one of its sub-workspaces. DSH does not allow duplicate workspace titles, so a same-name directory conflict is refused first; a registered peer workspace is still a valid target and becomes a child after the move.
+- There are only two write steps: move the complete source folder into the parent workspace's folder on the same volume, then update the existing workspace record to the new path. **No workspace record is created or replaced**, so the ID, icon, colours, title text colour, inherited settings and existing sub-workspaces survive. Files inside travel with the folder; DSH's registry is updated next, and after a restart the hierarchy is restored from the same parent/child paths.
+- If the folder move fails, the registry is unchanged. If the folder moved but DSH rejected the path update, the engine moves the folder back and verifies the registry state. Only a failed reverse move returns `E_ROLLBACK_FAILED`; the plugin never reports a successful automatic recovery when it did not happen. The response carries a bounded error code and details, which the dialog translates.
+- Only registered workspaces are accepted as sources by default. A root, non-local path, non-directory source or target, cross-device target, registry change during the operation, or expired preview token is refused with a request to preview again. The feature neither moves unregistered folders nor merges directories, and it does not offer cross-device moves.
 
 ## Contrast and readability
 
@@ -78,6 +87,8 @@ On every sync the client writes a small record to browser storage under `dsh-wor
 ```
 
 `rows` is how many workspace rows the sidebar exposes, `groups` how many project blocks were tinted, `decorated` how many rows carry the plugin's marks, `active` the workspace it resolved as the current project, `picker` how many open-picker items carry a colour dot at that moment, `chips` how many chat badges are on screen, `inputChips` how many composer-toolbar chips are mounted, and `colors` the colour each row ended up with (`auto: false` marks a colour you picked). It answers "is this plugin actually running here" without a DevTools console.
+
+Moving a workspace does not write to browser storage. Error codes and details are returned to the move dialog; the host only logs when refreshing the session index fails. On `E_ROLLBACK_FAILED`, stop retrying and do not move folders by hand: check the plugin log and verify whether both the original and new paths exist before deciding how to recover.
 
 ## Uninstall
 

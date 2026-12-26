@@ -1,7 +1,7 @@
 # 项目图标与颜色 · Workspace icon & colour
 
-给 DeepSeek Harness 侧栏里的每个项目配上图标和颜色：项目行、它自己的会话区块、新建会话时的项目列表、输入框工具栏、会话标题栏和最新一条消息末尾，都会用同一个颜色标出来，不用重绘整个窗口。
-Give every project in the DeepSeek Harness sidebar an icon and a colour — on its row, on its own block of sessions, in the workspace picker, in the composer toolbar, in the session header and at the end of the newest message — without repainting the whole window.
+给 DeepSeek Harness 侧栏里的每个项目配上图标和颜色：项目行、它自己的会话区块、新建会话时的项目列表、输入框工具栏、会话标题栏和最新一条消息末尾，都会用同一个颜色标出来，不用重绘整个窗口。也可以管理子工作区，并把一个已有工作区安全地移动到另一个工作区下面。
+Give every project in the DeepSeek Harness sidebar an icon and a colour — on its row, on its own block of sessions, in the workspace picker, in the composer toolbar, in the session header and at the end of the newest message — without repainting the whole window. Sub-workspaces can be managed here too, and an existing workspace can be safely moved under another one.
 
 **中文** · [English](#english)
 
@@ -20,7 +20,7 @@ Give every project in the DeepSeek Harness sidebar an icon and a colour — on i
 > 动图取自仓库自带的 `test/switch.html`（把宿主侧栏和输入框做成可交互的假界面，跑的是真实的 `client.js`）；静态截图来自 `test/case.html` 和真实客户端界面。项目名均为示例数据。
 > The animation is recorded in the bundled `test/switch.html` harness, which plays the real `client.js` against a fake host sidebar and composer; the stills come from `test/case.html` and the live client. The project names are demo data.
 
-**搜索关键词 · Search keywords**：工作区、项目、图标、颜色、侧栏、配色、会话、着色、选择器、输入框、标签 · workspace、project、icon、colour、sidebar、tint、session、picker、composer chip、chat badge
+**搜索关键词 · Search keywords**：工作区、子工作区、移动工作区、项目、图标、颜色、侧栏、配色、会话、着色、选择器、输入框、标签 · workspace、sub-workspace、move workspace、project、icon、colour、sidebar、tint、session、picker、composer chip、chat badge
 
 > 插件市场详情页的截图由本仓库根目录的 `screenshots.json` 声明（指向 `assets/` 下的图片），市场构建时自动抓取。
 > The screenshots on the market detail page are declared by `screenshots.json` at the repository root (pointing at the images under `assets/`); the market build picks them up automatically.
@@ -32,6 +32,12 @@ Give every project in the DeepSeek Harness sidebar an icon and a colour — on i
 ### 这是什么
 
 DSH 侧栏里每个工作区是一个项目块：项目行 + 它下面的会话。这个插件让每个项目拥有自己的图标和颜色，并把这个颜色带到所有"你可能选错项目"的地方，让侧栏读起来像分好颜色的章节，而不是一长串同名条目。
+
+### 0.11.0 更新要点
+
+- **把已有工作区移到父工作区下面**：在已有工作区行上点「…」→ **移动到其他工作区…**，选一个父工作区，看过「原路径 → 新路径」预览后再点「确认移动」。插件会**真实移动整个工作区文件夹**到父工作区目录里，然后请 DSH 更新这个工作区的登记路径。工作区 **ID 不变**，图标、颜色、标题文字色、继承设置和它已有的子工作区都保留；DSH 原生工作区树、输入框切换器和层级显示随之生效。
+- **安全优先**：不能移到自身或自己的后代下；目标里已有同名目录、目标路径已登记、跨磁盘、源或目标不是目录、没有写权限、源或目标在预览后发生变化、活跃会话或任务正在使用源目录时，都拒绝移动。已登记的同级工作区仍可作为父工作区，移动后成为子工作区。底层移动或 DSH 登记更新失败会回滚；回滚也失败时明确报告，并保留日志供检查。
+- **适配 DSH 0.3.0-rc.5**：同时保留 0.10.1 的客户端服务注入修复。0.11.0 新增宿主侧路由 `/workspace-decor/move`；**更新后请完整退出并重开 DSH 桌面应用一次**，让新宿主模块生效。只刷新网页只会重载浏览器端，移动后端的接口在旧进程里并不存在。
 
 ### 0.10.1 更新要点
 
@@ -57,11 +63,14 @@ DSH 侧栏里每个工作区是一个项目块：项目行 + 它下面的会话�
 - **关注会话区（置顶）**：侧栏会话列表最上方固定一块「★ 关注会话」面板，**滚动列表时它始终吸附在顶部**，不会被滚走。整个面板外圈有一圈醒目的白色边框（2px 白边 + 深色外描边），深浅主题与壁纸背景下都清晰可见，一眼就能认出这是关注窗口。它自动收纳需要留意的会话并按状态分组：**等待我回复**（细分为等待确认 / 等待回答 / 等待审查）、**正在执行**、**已完成未读**，以及当前选中的会话（**当前会话**）。四个分组各自渲染成一张独立的“状态卡片”：带该组颜色的极淡底色、同色细描边和左侧 3px 色条，组间留出间距；组头左侧是状态图标（等待 ⏳、执行 ◐ 带脉动、未读 ✦、当前 ▸），标题以各自状态的颜色（黄 / 蓝 / 绿）闪烁提示，右侧为数量徽标。「当前会话」放在三个注意力分组下方、用一条细分隔线隔开，做成中性灰的“正在查看”卡片：没有左侧色条、不闪烁、不抢注意力。**每个「已完成未读」条目自身范围内持续循环爆闪多色烟花**（画在条目底层的 canvas，文字和点击不受影响；不因系统减少动画或切换会话而停），只有点开该条目读掉未读时烟花才停止并销毁。每条左列是所属项目标题、右列是会话标题；两列文字统一为白色，整行底色由该项目的颜色混入深色底（仍可按颜色区分项目），浅色与深色主题下白字都清晰可读。点条目直接打开该会话；打开后切到别的会话时，如果它已不再处于上述任一状态，就会自动从关注区移除，本地存储同步清理；重新进入等待、执行或未读状态时会自动回到面板。面板标题可折叠，折叠状态会记住。面板底色由插件按当前主题实时合成成不透明纯色，深色主题、半透明侧栏和壁纸背景下滚动到面板后面的会话行也不会透出来。点标题栏右侧的调色按钮可在面板内展开配色区：等待我回复、正在执行、已完成未读、当前会话四组各一行，提供 12 个预设色块、自定义取色器和「恢复默认」；选色后该组的标题、图标、卡片底色与描边、条目小圆点、等待标签和闪烁动画（以及未读烟花中的主色）立即换色，选择存入 `dsh-workspace-decor.v1.follow.colors`，刷新后保持，不改项目颜色。项目块内部不再单独显示运行中列表。
 - **自动配色**：新项目按工作区 id 自动得到一个颜色，重启不变；新增或删除项目不会让其他项目换色。
 - **子项目独立**：嵌套的子项目用自己的颜色，不继承父项目。
+- **移动已有工作区到父工作区下**：已有工作区右键菜单新增 **移动到其他工作区…**。选择父工作区后先显示旧路径和新路径，再确认才执行真实的文件夹移动；不删除、不重建工作区，ID、配色、继承设置和子工作区都随原记录保留。候选列表排除源工作区自身及其后代，仍保留已登记的同级工作区。移动成功后 DSH 的侧栏和工作区切换器按新的父子层级显示。
 - **本地存储**：选择只存在本机浏览器（`dsh-workspace-decor.v1`），不会写进工作区文件。
 
 ### 安装
 
 在 DSH 插件市场搜索 `dsh-workspace-decor` 安装，或把本仓库作为本地 bundle 安装。浏览器代码已预构建，无需构建步骤、无运行时依赖。
+
+**从旧版更新提示**：0.11.0 首次加入宿主侧的移动接口。安装或更新后，请完整退出并重新打开 DSH 桌面应用，而不要只刷新页面；等 DSH 重启后移动后端、侧栏的右键入口才会配套生效。移动只在你确认之后发生，单纯打开对话框或选择目标只预览，不改文件夹与登记表。
 
 ### 客户端注册 id（打包自检）
 
@@ -73,14 +82,15 @@ DSH 侧栏里每个工作区是一个项目块：项目行 + 它下面的会话�
 
 插件市场的搜索按名称和描述匹配（中文按连续的词串匹配，词与词之间不会自动拆分），插件条目里的中英文描述已经写进下面这些词，搜其中任意一个都能命中：
 
-- 中文：工作区、项目、图标、颜色、侧栏、配色、会话、着色、选择器、输入框、标签
-- English：workspace、project、icon、colour、sidebar、tint、session、picker、composer chip
+- 中文：工作区、子工作区、移动工作区、项目、图标、颜色、侧栏、配色、会话、着色、选择器、输入框、标签
+- English：workspace、sub-workspace、move workspace、project、icon、colour、sidebar、tint、session、picker、composer chip
 
 ### 使用
 
 - 右键项目行 → **图标与颜色**，或点项目行行首的图标。
 - 挑一个图标、12 种颜色之一；项目行、会话区块、项目列表、输入框标签和会话标签立即同步更新。
 - **恢复默认** 让该项目回到按 id 自动生成的颜色。
+- **移动已有工作区**：点已有工作区行右侧的 **…** → **移动到其他工作区…**，选父工作区，核对预览路径再点 **确认移动**。移动完成后原工作区成为所选父工作区的子工作区，原 ID 与配色保持。若提示目标同名、跨盘、目标无效或有活跃会话占用，按提示处理后再预览一次；不要手动搬文件夹来绕过检查。
 
 ### 存储与兼容
 
@@ -107,6 +117,12 @@ MIT
 
 Every workspace in the DSH sidebar renders as one project block: the project row plus the sessions below it. This plugin gives each project its own icon and colour and carries that colour everywhere you might pick or mis-pick a project, so the sidebar reads as colour-coded sections instead of one long list of similar titles.
 
+### What's new in 0.11.0
+
+- **Move an existing workspace under a parent workspace** — on an existing workspace row choose **⋯ → Move to another workspace…**, pick a parent, review the old-path → new-path preview, then confirm. The plugin moves the **whole workspace folder** into the parent's folder for real and then asks DSH to update the registered path. The workspace **ID stays the same**, as do its icon, colours, title text colour, inherited settings and existing sub-workspaces; DSH's native workspace tree, composer switcher and nesting follow immediately.
+- **Guards first** — a workspace cannot be moved into itself or its own descendant; a same-name folder at the destination, an already-registered destination path, a different drive, a source or target that is not a folder, a read-only target, a path changed after preview, or active sessions/tasks using the source all block the move. A registered peer workspace is still a valid parent and becomes the new parent after the move. A failed folder move or DSH registry update rolls back; if rollback is also incomplete the error says so explicitly and the plugin log keeps the evidence.
+- **DSH 0.3.0-rc.5** — the 0.10.1 client service-injection fix is kept. Version 0.11.0 adds the host route `/workspace-decor/move`; **fully quit and reopen the DSH desktop app once after updating** so the new host module is loaded. A page refresh only reloads the browser half.
+
 ### What's new in 0.10.1
 
 - **DSH 0.3.0-rc.5 compatibility** — declare `uiSession.sessionStatus` as an explicit client dependency. DSH 0.3 split it into a tracked service of its own; the old declaration failed at startup with `cannot get property "uiSession.sessionStatus" without inject` and rolled back the client, so sidebar icons and colours, project chips and the followed-conversations panel did not appear. They are restored on the new DSH, and `npm test` now guards the client's service declarations before packing.
@@ -131,10 +147,13 @@ Every workspace in the DSH sidebar renders as one project block: the project row
 - **Followed conversations (pinned)** — a sticky "★ Followed conversations" panel sits at the top of the session list and stays pinned there while the list scrolls. The whole panel is framed by a prominent 2px white outer border with a dark outer edge, so it is recognisable at a glance in light, dark and wallpaper themes. It collects the conversations that need your attention, grouped by state: **Waiting for your reply** (split into waiting approval / answer / plan review), **Running**, **Completed · unread**, and the conversation you currently have open (**Current conversation**). Each group is rendered as its own state card with a faint tint, a matching hairline border, a 3px colour bar on the left and spacing between cards; the card header shows a state icon (⏳ waiting, pulsing ◐ running, ✦ unread, ▸ current), a bold blinking title in the state colour and a count badge. **Current conversation** sits below the three attention groups behind a hairline divider as a neutral grey "viewing" card — no colour bar and no blinking. Every **Completed · unread** row keeps looping multicolour fireworks inside its own bounds (a canvas beneath the text, pointer-transparent; it does not stop for reduced-motion settings or when you switch conversations) and stops only when the row is clicked and read. Every row shows the project title on the left and the session title on the right; both labels are white and the row tint mixes the project's colour into a dark base, so the text stays readable in light and dark themes while rows are still distinguishable by project colour. Clicking an entry opens that conversation. After you open one and switch to another conversation, it is dropped from the panel (and from local storage) if none of those states still apply; whenever it enters waiting, running or unread again it comes back automatically. The panel header folds and remembers its state. The panel surface is composited at runtime into an opaque colour from the current theme, so session rows scrolling underneath never show through — not in the dark theme, with a translucent sidebar token, or over a wallpaper. A palette button at the right of the header opens an in-panel colour section: one row each for Waiting for your reply, Running, Completed · unread and Current conversation, with 12 preset swatches, a custom colour picker and Reset to default. Picking a colour immediately recolours that group's heading, icon, card tint and border, entry dots, waiting tag, blink animation (and the accent in the unread fireworks); the choice is stored in `dsh-workspace-decor.v1.follow.colors` and survives a reload without touching project colours. Project blocks no longer show a separate running list.
 - **Automatic colours** — a new project starts with a colour derived from its workspace id, so nothing has to be configured, and adding a project never recolours existing ones. Nested sub-projects keep their own colour instead of inheriting the parent's.
 - **Storage** — choices are saved in this machine's browser storage only (`dsh-workspace-decor.v1`); nothing is written into the workspace files.
+- **Move an existing workspace under a parent** — the workspace context menu has **Move to another workspace…**. Pick a parent, inspect the old and new paths, and only then confirm; the folder is moved for real, while the workspace row is updated in place so its ID, colours, inherited settings and sub-workspaces survive. The parent picker excludes the source and its descendants but keeps registered peer workspaces as valid choices. After the move DSH's sidebar and workspace switcher show the new hierarchy.
 
 ### Install
 
 Install it from the DSH plugin market (search for `dsh-workspace-decor`), or install this repository as a bundle. The package ships its browser code prebuilt: zero runtime dependencies and no build step.
+
+**Updating from an older release:** 0.11.0 is the first release with a host-side move route. After installing or updating, fully quit and reopen the DSH desktop app rather than only refreshing the page. The move backend and the sidebar entry point are then live together. Nothing moves when you open the dialog or pick a target — only the explicit confirm action changes the folder and workspace registry.
 
 ### Client registration id (pre-pack check)
 
@@ -146,14 +165,15 @@ Run `npm run check:client-id` before packing to assert the three are equal; it e
 
 The market searches a plugin's name and description. A Chinese query matches a contiguous run of characters, so use a single term rather than a phrase; both descriptions in the entry carry the words below and either one hits:
 
-- Chinese: 工作区、项目、图标、颜色、侧栏、配色、会话、着色、选择器、输入框、标签
-- English: workspace, project, icon, colour, sidebar, tint, session, picker, composer chip
+- Chinese: 工作区、子工作区、移动工作区、项目、图标、颜色、侧栏、配色、会话、着色、选择器、输入框、标签
+- English: workspace, sub-workspace, move workspace, project, icon, colour, sidebar, tint, session, picker, composer chip
 
 ### Use
 
 - Right-click a workspace row → **Icon & color**, or click the icon at the start of the row.
 - Pick an icon and one of 12 colours; the row, that project's session block, the picker, the composer chip and the chat badges update immediately.
 - **Restore defaults** puts the project back on its automatic colour.
+- **Move an existing workspace** — choose **⋯ → Move to another workspace…** on the workspace row, select a parent, check the preview paths, then click **Confirm move**. The source becomes a sub-workspace of the chosen parent with its original ID and colours. If you see a same-name conflict, cross-drive warning, invalid target or active-session warning, resolve it and preview again; do not bypass the checks by moving folders by hand.
 
 ### Details
 

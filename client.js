@@ -293,6 +293,116 @@ window.__ModuleLoader__.load({
       children.sort((a, b) => String(a.item.path).localeCompare(String(b.item.path)))
       return { parent, path: rawPath, children, base }
     }
+    /* Moving an existing workspace: the browser only proposes targets and
+     * renders the preview. The host route validates and performs the move. */
+    const MOVE_ENDPOINT = '/workspace-decor/move'
+    const MOVE_HEADER = 'x-dsh-workspace-decor-move'
+    const MOVE_ERROR_KEYS = {
+      E_ACTIVE: 'move.err.active',
+      E_ACTIVITY_UNAVAILABLE: 'move.err.activityUnavailable',
+      E_DEST_CONFLICT: 'move.err.destConflict',
+      E_DEST_REGISTERED: 'move.err.destRegistered',
+      E_DEST_UNAVAILABLE: 'move.err.destUnavailable',
+      E_CROSS_DEVICE: 'move.err.crossDevice',
+      E_TARGET_NOT_WRITABLE: 'move.err.targetNotWritable',
+      E_ALREADY_CHILD: 'move.err.alreadyChild',
+      E_TARGET_SELF: 'move.err.self',
+      E_TARGET_INSIDE_SOURCE: 'move.err.insideSource',
+      E_STALE_PREVIEW: 'move.err.stalePreview',
+      E_SOURCE_PATH_CHANGED: 'move.err.pathChanged',
+      E_TARGET_PATH_CHANGED: 'move.err.pathChanged',
+      E_REGISTRY_CHANGED: 'move.err.pathChanged',
+      E_SOURCE_MISSING: 'move.err.missing',
+      E_TARGET_MISSING: 'move.err.missing',
+      E_WORKSPACE_NOT_FOUND: 'move.err.missing',
+      E_ROOT_UNSUPPORTED: 'move.err.unsupportedPath',
+      E_SOURCE_PATH_UNSUPPORTED: 'move.err.unsupportedPath',
+      E_TARGET_PATH_UNSUPPORTED: 'move.err.unsupportedPath',
+      E_SOURCE_NOT_DIRECTORY: 'move.err.notDirectory',
+      E_TARGET_NOT_DIRECTORY: 'move.err.notDirectory',
+      E_MOVE_FAILED: 'move.err.moveFailed',
+      E_REGISTRY_FAILED: 'move.err.registryRolledBack',
+      E_REGISTRY_INCONSISTENT: 'move.err.registryRolledBack',
+      E_REGISTRY_UPDATE_FAILED: 'move.err.registryRolledBack',
+      E_REGISTRY_BAD_RESULT: 'move.err.registryRolledBack',
+      E_ROLLBACK_FAILED: 'move.err.rollbackFailed',
+      E_UNSUPPORTED: 'move.err.unsupported',
+      E_INTERNAL: 'move.err.internal',
+      E_UNTRUSTED: 'move.err.untrusted',
+      E_HEADER_REQUIRED: 'move.err.badRequest',
+      E_BAD_REQUEST: 'move.err.badRequest',
+      E_PAYLOAD_TOO_LARGE: 'move.err.badRequest',
+      E_NETWORK: 'move.err.network',
+      E_HTTP: 'move.err.internal',
+    }
+    function isAbsoluteWorkspacePath(value) {
+      return typeof value === 'string' && /^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(value.trim())
+    }
+    function isWorkspaceRoot(value) {
+      const normalized = normalizePath(String(value).trim())
+      return normalized === '' || /^[A-Za-z]:$/.test(normalized)
+        || normalized === '/' || /^\/\/[^/]+\/[^/]+$/.test(normalized)
+    }
+    function moveCandidateInfo(workspaces, sourceId) {
+      const items = (Array.isArray(workspaces) ? workspaces : []).filter(item =>
+        item !== null && item !== undefined && typeof item.workspaceId === 'string' && item.workspaceId !== '')
+      const source = items.find(item => item.workspaceId === sourceId) || null
+      if (source === null || typeof source.path !== 'string' || source.path.trim() === '') {
+        return { source, path: '', candidates: [], reason: 'noPath' }
+      }
+      if (!isAbsoluteWorkspacePath(source.path) || isWorkspaceRoot(source.path)) {
+        return { source, path: '', candidates: [], reason: 'invalidSource' }
+      }
+      const sourcePath = normalizePath(source.path)
+      const sourceLower = sourcePath.toLowerCase()
+      const folderName = baseNameOf(sourcePath).toLowerCase()
+      const sourceNode = workspaceTreeOf(items, false).map.get(sourceId) || null
+      const currentParentId = sourceNode !== null && sourceNode.parent !== null ? sourceNode.parent : null
+      const registered = new Set(items.map(item =>
+        typeof item.path === 'string' && item.path.trim() !== '' ? normalizePath(item.path).toLowerCase() : ''))
+      const candidates = items.filter(item => {
+        if (item.workspaceId === sourceId || item.workspaceId === currentParentId) return false
+        if (!isAbsoluteWorkspacePath(item.path) || isWorkspaceRoot(item.path)) return false
+        const targetLower = normalizePath(item.path).toLowerCase()
+        if (targetLower === sourceLower || targetLower.startsWith(sourceLower + '/')) return false
+        if (registered.has(targetLower + '/' + folderName)) return false
+        return true
+      }).sort((a, b) => workspaceItemTitle(a).localeCompare(workspaceItemTitle(b), undefined, { numeric: true, sensitivity: 'base' }))
+      return { source, path: sourcePath, candidates, reason: candidates.length > 0 ? '' : 'noTargets' }
+    }
+    function moveErrorText(error) {
+      const code = error !== null && error !== undefined && typeof error.code === 'string' ? error.code : ''
+      const key = Object.prototype.hasOwnProperty.call(MOVE_ERROR_KEYS, code) ? MOVE_ERROR_KEYS[code] : null
+      if (key !== null) return translate(key)
+      return translate('move.err.unknown') + ' ' + errorText(error)
+    }
+    async function requestWorkspaceMove(action, payload) {
+      let response
+      try {
+        response = await window.fetch(MOVE_ENDPOINT, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'content-type': 'application/json',
+            [MOVE_HEADER]: '1',
+          },
+          body: JSON.stringify({ action, ...payload }),
+        })
+      } catch (error) {
+        const networkError = new Error(typeof error === 'object' && error !== null && error.message ? error.message : translate('move.err.network'))
+        networkError.code = 'E_NETWORK'
+        throw networkError
+      }
+      let body = null
+      try { body = await response.json() } catch (error) { body = null }
+      if (!response.ok || body === null || body === undefined || body.ok !== true) {
+        const info = body !== null && body !== undefined && body.error !== null && typeof body.error === 'object' ? body.error : {}
+        const failure = new Error(typeof info.message === 'string' && info.message !== '' ? info.message : 'HTTP ' + response.status)
+        failure.code = typeof info.code === 'string' && info.code !== '' ? info.code : 'E_HTTP'
+        throw failure
+      }
+      return body.data
+    }
     /* The same percentage reads stronger on white than on near-black, so the
      * tint is lighter in the light palette. */
     function isDarkTheme() {
@@ -566,6 +676,30 @@ window.__ModuleLoader__.load({
       '.dws-sectionTitle{display:flex;align-items:center;justify-content:space-between;gap:8px;}',
       '.dws-subActions{display:flex;align-items:center;gap:6px;}',
       '.dws-treeRow{display:flex;flex-direction:column;gap:4px;}',
+      /* move an existing workspace -------------------------------------------- */
+      '.dws-moveChoices{display:flex;flex-direction:column;gap:4px;max-height:220px;overflow-y:auto;',
+      'padding:2px;margin:-2px;scrollbar-width:thin;}',
+      '.dws-choice{display:flex;align-items:center;gap:8px;width:100%;min-width:0;padding:6px 8px;border-radius:8px;',
+      'border:1px solid transparent;background:transparent;color:inherit;font:inherit;font-size:12px;text-align:left;cursor:pointer;box-sizing:border-box;}',
+      '.dws-choice:hover{background:var(--dsw-alias-bg-l2,rgba(128,128,128,.12));}',
+      '.dws-choice[aria-checked="true"]{background:var(--dws-accent-soft,rgba(76,141,255,.14));',
+      'border-color:var(--dws-accent,rgba(76,141,255,.55));}',
+      '.dws-choice:focus-visible{outline:2px solid var(--dws-accent-line,rgba(76,141,255,.5));outline-offset:1px;}',
+      '.dws-choice:disabled{opacity:.55;cursor:default;}',
+      '.dws-choiceText{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1 1 auto;}',
+      '.dws-choiceTitle{font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+      '.dws-choicePath{font-size:10px;opacity:.55;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+      '.dws-choiceRadio{flex:0 0 auto;font-size:12px;line-height:1;color:var(--dws-accent,currentColor);}',
+      '.dws-previewBox{display:flex;flex-direction:column;gap:8px;padding:10px 11px;border-radius:10px;',
+      'background:var(--dsw-alias-bg-l2,rgba(128,128,128,.1));',
+      'box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l1,rgba(128,128,128,.18));}',
+      '.dws-pathRow{display:flex;flex-direction:column;gap:1px;min-width:0;}',
+      '.dws-pathLabel{font-size:10px;letter-spacing:.02em;opacity:.55;}',
+      '.dws-pathValue{font:inherit;font-size:11px;line-height:1.45;word-break:break-all;}',
+      '.dws-moveSuccess{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:10px;',
+      'background:var(--dws-accent-soft,rgba(76,141,255,.12));border:1px solid var(--dws-accent-line,rgba(76,141,255,.35));}',
+      '.dws-moveSuccessHead{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;}',
+      '.dws-nestedCount{font-size:11px;opacity:.7;margin:0;}',
       '.dws-card:focus{outline:none;}',
       '@media (max-width:380px){',
       '.dws-cells{grid-template-columns:repeat(8,1fr);}',
@@ -596,6 +730,7 @@ window.__ModuleLoader__.load({
 
     let entries = readEntries()
     let dialog = null
+    let dialogBusy = false
     let translate = key => key
     const listeners = new Set()
     const savedTokens = new Map()
@@ -648,12 +783,13 @@ window.__ModuleLoader__.load({
     }
     let dialogReturnFocus = null
     function openDialog(payload) {
+      dialogBusy = false
       dialogReturnFocus = document.activeElement
       dialog = payload
       notify()
     }
     function closeDialog() {
-      if (dialog === null) return
+      if (dialog === null || dialogBusy) return
       const previous = dialogReturnFocus
       dialogReturnFocus = null
       dialog = null
@@ -2759,6 +2895,172 @@ window.__ModuleLoader__.load({
       ))
     }
 
+    /* Move an existing workspace under another one. Target selection only asks
+     * the host for a read-only preview; the second, explicit confirmation sends
+     * the move with the previewed source path as an optimistic guard. */
+    function MoveCard({ payload, workspaces }) {
+      const entry = effectiveEntry(payload.workspaceId)
+      const info = moveCandidateInfo(workspaces, payload.workspaceId)
+      const candidates = info.candidates
+      const [targetId, setTargetId] = React.useState(null)
+      const [preview, setPreview] = React.useState(null)
+      const [busy, setBusy] = React.useState(null)
+      const [result, setResult] = React.useState(null)
+      const [message, setMessage] = React.useState({ kind: '', text: '' })
+      const actionRef = React.useRef(null)
+      const report = (kind, text) => setMessage({ kind, text })
+      const cardStyle = {
+        '--dws-accent': entry.color,
+        '--dws-on-accent': luminanceOf(entry.color) > 0.55 ? '#101418' : '#ffffff',
+        '--dws-accent-soft': colorToSoft(entry.color),
+        '--dws-accent-line': lineOf(entry.color, false),
+      }
+      const chooseTarget = async (workspaceId) => {
+        if (actionRef.current !== null || result !== null) return
+        actionRef.current = 'preview'
+        dialogBusy = true
+        setTargetId(workspaceId)
+        setPreview(null)
+        setBusy('preview')
+        report('', '')
+        try {
+          const plan = await requestWorkspaceMove('preview', { sourceId: payload.workspaceId, targetId: workspaceId })
+          setPreview(plan)
+        } catch (error) {
+          warn(error, 'move preview')
+          setPreview(null)
+          report('error', moveErrorText(error))
+        } finally {
+          dialogBusy = false
+          actionRef.current = null
+          setBusy(null)
+        }
+      }
+      const confirmMove = async () => {
+        if (actionRef.current !== null || preview === null || result !== null) return
+        const expectedSourcePath = preview.sourcePath
+        actionRef.current = 'move'
+        dialogBusy = true
+        setBusy('move')
+        report('', '')
+        try {
+          const moved = await requestWorkspaceMove('move', {
+            sourceId: payload.workspaceId,
+            targetId: preview.targetId,
+            expectedSourcePath,
+          })
+          setResult(moved)
+          setPreview(null)
+          setTargetId(null)
+          report('', '')
+        } catch (error) {
+          warn(error, 'move workspace')
+          setPreview(null)
+          setTargetId(null)
+          report('error', moveErrorText(error))
+        } finally {
+          dialogBusy = false
+          actionRef.current = null
+          setBusy(null)
+        }
+      }
+      const pathRow = (key, labelKey, value) => h('div', { key, className: 'dws-pathRow' },
+        h('span', { className: 'dws-pathLabel' }, translate(labelKey)),
+        h('code', { className: 'dws-pathValue' }, value || ''))
+      const nestedCount = result !== null && typeof result.nestedCount === 'number' ? result.nestedCount : 0
+      const emptyKey = info.reason === 'noPath' ? 'sub.noPath' : (info.reason === 'invalidSource' ? 'move.invalidSource' : 'move.noTargets')
+      const successPath = result !== null ? (result.finalPath || result.destPath || '') : ''
+      return h('div', {
+        className: 'dws-card',
+        tabIndex: -1,
+        role: 'dialog',
+        'aria-modal': 'true',
+        'aria-label': translate('move.title'),
+        style: cardStyle,
+        onClick: event => event.stopPropagation(),
+      },
+      h('div', { className: 'dws-head' },
+        h('h2', { className: 'dws-title' }, translate('move.title')),
+        h('p', { className: 'dws-sub' }, payload.displayTitle || payload.workspaceId),
+      ),
+      result !== null
+        ? h('div', { className: 'dws-moveSuccess', 'data-dws-move-success': '1', role: 'status', 'aria-live': 'polite' },
+            h('div', { className: 'dws-moveSuccessHead' },
+              h(Badge, { entry, size: 22 }),
+              h('span', null, result.sourceTitle || payload.displayTitle || info.source && workspaceItemTitle(info.source) || payload.workspaceId),
+            ),
+            h('p', { className: 'dws-ok' }, translate('move.success')),
+            pathRow('new-path', 'move.newPath', successPath),
+            nestedCount > 0
+              ? h('p', { className: 'dws-nestedCount' }, translate('move.nestedCount') + nestedCount)
+              : null,
+          )
+        : [
+            h('p', { key: 'hint', className: 'dws-hint' }, translate('move.hint')),
+            h('div', { key: 'target-label', className: 'dws-label' }, translate('move.targetLabel')),
+            candidates.length === 0
+              ? h('p', { key: 'empty', className: 'dws-empty', 'data-dws-move-empty': info.reason || 'none' }, translate(emptyKey))
+              : h('div', {
+                  key: 'targets',
+                  className: 'dws-moveChoices',
+                  role: 'radiogroup',
+                  'aria-label': translate('move.targetLabel'),
+                }, candidates.map(item => {
+                  const candidateEntry = effectiveEntry(item.workspaceId)
+                  const selected = targetId === item.workspaceId
+                  return h('button', {
+                    key: item.workspaceId,
+                    type: 'button',
+                    role: 'radio',
+                    className: 'dws-choice',
+                    'aria-checked': selected ? 'true' : 'false',
+                    disabled: busy !== null || result !== null,
+                    'data-dws-move-target': item.workspaceId,
+                    onClick: () => chooseTarget(item.workspaceId),
+                  },
+                  h(Badge, { entry: candidateEntry, size: 22 }),
+                  h('span', { className: 'dws-choiceText' },
+                    h('span', { className: 'dws-choiceTitle' }, workspaceItemTitle(item)),
+                    h('span', { className: 'dws-choicePath' }, normalizePath(item.path)),
+                  ),
+                  h('span', { className: 'dws-choiceRadio', 'aria-hidden': 'true' }, selected ? '●' : '○'))
+                })),
+            busy === 'preview'
+              ? h('p', { key: 'checking', className: 'dws-ok', role: 'status' }, translate('move.checking'))
+              : null,
+            preview !== null
+              ? h('div', { key: 'preview', className: 'dws-previewBox', 'data-dws-move-preview': '1' },
+                  h('div', { className: 'dws-label' }, translate('move.previewTitle')),
+                  pathRow('old-path', 'move.currentPath', preview.sourcePath),
+                  pathRow('new-path', 'move.newPath', preview.destPath),
+                  typeof preview.nestedCount === 'number' && preview.nestedCount > 0
+                    ? h('p', { className: 'dws-nestedCount' }, translate('move.nestedCount') + preview.nestedCount)
+                    : null,
+                )
+              : (busy !== 'preview' && candidates.length > 0 && targetId === null
+                  ? h('p', { key: 'select-hint', className: 'dws-hint' }, translate('move.selectHint'))
+                  : null),
+            message.text !== ''
+              ? h('p', { key: 'message', className: message.kind === 'error' ? 'dws-error' : 'dws-ok', role: message.kind === 'error' ? 'alert' : 'status' }, message.text)
+              : null,
+          ],
+      h('div', { className: 'dws-foot' },
+        result !== null
+          ? h('button', { type: 'button', className: 'dws-btn dws-btnPrimary', 'data-dws-move-done': '1', onClick: closeDialog }, translate('done'))
+          : [
+              h('button', { key: 'cancel', type: 'button', className: 'dws-btn', disabled: busy !== null, onClick: closeDialog }, translate('move.cancel')),
+              h('button', {
+                key: 'confirm',
+                type: 'button',
+                className: 'dws-btn dws-btnPrimary',
+                disabled: busy !== null || preview === null || result !== null,
+                'data-dws-move-confirm': '1',
+                onClick: confirmMove,
+              }, busy === 'move' ? translate('move.moving') : translate('move.confirm')),
+            ]),
+      )
+    }
+
     function Overlay() {
       const [, bump] = React.useState(0)
       React.useEffect(() => {
@@ -2809,7 +3111,7 @@ window.__ModuleLoader__.load({
           className: 'dws-backdrop',
           style: { pointerEvents: 'auto' },
           onClick: closeDialog,
-        }, h(current.mode === 'create' || current.mode === 'manage' ? ManagerCard : DialogCard, { payload: current, workspaces })))
+        }, h(current.mode === 'move' ? MoveCard : (current.mode === 'create' || current.mode === 'manage' ? ManagerCard : DialogCard), { payload: current, workspaces })))
       }
       return h('div', { className: 'dws-root', style: { pointerEvents: 'none' } }, children)
     }
@@ -3058,6 +3360,46 @@ window.__ModuleLoader__.load({
       'sub.confirmRemove': 'Confirm remove',
       'sub.removed': 'Removed.',
       'sub.renamed': 'Renamed.',
+      'move.menu': 'Move to another workspace…',
+      'move.title': 'Move to another workspace',
+      'move.hint': 'Moves the whole workspace folder into the selected parent workspace folder. The workspace ID, colours, title text colour and existing sub-workspaces are preserved.',
+      'move.targetLabel': 'Parent workspace',
+      'move.selectHint': 'Select a parent workspace to preview the new path.',
+      'move.noTargets': 'There is no valid parent workspace available.',
+      'move.invalidSource': 'This workspace folder cannot be moved.',
+      'move.previewTitle': 'Move preview',
+      'move.currentPath': 'Current path',
+      'move.newPath': 'New path',
+      'move.nestedCount': 'Nested sub-workspaces moving together: ',
+      'move.confirm': 'Confirm move',
+      'move.checking': 'Checking destination…',
+      'move.moving': 'Moving…',
+      'move.cancel': 'Cancel',
+      'move.success': 'Move complete. DSH has been pointed to the new location.',
+      'move.err.active': 'An active session is using this workspace or one of its sub-workspaces. Stop those sessions or move them elsewhere first.',
+      'move.err.activityUnavailable': 'Could not verify whether active sessions are using this workspace. Nothing was moved.',
+      'move.err.destConflict': 'The target folder already contains a file or folder with the same name. Rename or remove it first.',
+      'move.err.destRegistered': 'Another registered workspace already uses the destination path.',
+      'move.err.destUnavailable': 'The destination folder is unavailable or is not a directory.',
+      'move.err.crossDevice': 'The source and target are on different drives. Cross-drive moves are not supported.',
+      'move.err.targetNotWritable': 'No permission to write to the target workspace, or its folder is currently unavailable.',
+      'move.err.alreadyChild': 'This workspace is already a sub-workspace of the selected workspace.',
+      'move.err.self': 'A workspace cannot be moved inside itself.',
+      'move.err.insideSource': 'A workspace cannot be moved inside its own sub-workspace.',
+      'move.err.stalePreview': 'The workspace changed before confirmation. Select a target and preview again.',
+      'move.err.pathChanged': 'A workspace path changed during this operation. Nothing was moved; preview again.',
+      'move.err.missing': 'The source or target workspace no longer exists. Refresh the list and try again.',
+      'move.err.unsupportedPath': 'This workspace path cannot be used for a move.',
+      'move.err.notDirectory': 'The source or target path is not a folder. Nothing was moved.',
+      'move.err.moveFailed': 'The folder move failed. The workspace remains in its original location.',
+      'move.err.registryRolledBack': 'DSH could not update the workspace path. The folder and registry were rolled back.',
+      'move.err.rollbackFailed': 'The move failed and automatic rollback was incomplete. Check both paths and the plugin log before retrying.',
+      'move.err.unsupported': 'This operation is not supported by the running DSH version.',
+      'move.err.internal': 'Internal error while moving the workspace. The engine rolls back completed steps where it can; check the plugin log and both paths before retrying.',
+      'move.err.untrusted': 'The local safety check rejected the request. Refresh DSH and try again.',
+      'move.err.badRequest': 'The move request was invalid. Close and reopen the dialog, then preview again.',
+      'move.err.network': 'Could not reach the local DSH host. Check that DSH is still running.',
+      'move.err.unknown': 'Move failed:',
       'color.blue': 'Blue',
       'color.sky': 'Sky',
       'color.cyan': 'Cyan',
@@ -3171,6 +3513,46 @@ window.__ModuleLoader__.load({
       'sub.confirmRemove': '确认移除',
       'sub.removed': '已移除。',
       'sub.renamed': '已重命名。',
+      'move.menu': '移动到其他工作区…',
+      'move.title': '移动到其他工作区',
+      'move.hint': '会把整个工作区文件夹真实移动到所选父工作区的目录中；工作区 ID、配色、标题文字颜色以及已有子工作区都会保留。',
+      'move.targetLabel': '父工作区',
+      'move.selectHint': '先选择一个父工作区，查看移动后的新路径。',
+      'move.noTargets': '当前没有可用的父工作区。',
+      'move.invalidSource': '这个工作区的文件夹无法移动。',
+      'move.previewTitle': '移动预览',
+      'move.currentPath': '原路径',
+      'move.newPath': '新路径',
+      'move.nestedCount': '一同移动的子工作区：',
+      'move.confirm': '确认移动',
+      'move.checking': '正在检查目标…',
+      'move.moving': '正在移动…',
+      'move.cancel': '取消',
+      'move.success': '移动完成，DSH 已指向新位置。',
+      'move.err.active': '有活跃会话正在使用这个工作区或它的子工作区。请先结束这些会话，或把它们移到别处。',
+      'move.err.activityUnavailable': '无法确认是否有活跃会话正在使用这个工作区，为安全起见没有移动。',
+      'move.err.destConflict': '目标工作区内已经有同名的文件或文件夹。请先重命名或移除它。',
+      'move.err.destRegistered': '目标路径已被另一个已登记的工作区使用。',
+      'move.err.destUnavailable': '目标文件夹不可用，或者不是文件夹。',
+      'move.err.crossDevice': '源工作区和目标工作区不在同一个磁盘，当前不支持跨盘移动。',
+      'move.err.targetNotWritable': '没有写入目标工作区的权限，或目标工作区文件夹当前不可用。',
+      'move.err.alreadyChild': '这个工作区已经是所选工作区的子工作区。',
+      'move.err.self': '不能把工作区移动到它自己下面。',
+      'move.err.insideSource': '不能把工作区移动到自己的子工作区下面。',
+      'move.err.stalePreview': '确认之前工作区发生了变化。请重新选择目标并预览。',
+      'move.err.pathChanged': '操作期间工作区路径发生了变化，没有执行移动。请重新预览。',
+      'move.err.missing': '源工作区或目标工作区已不存在。请刷新列表后重试。',
+      'move.err.unsupportedPath': '这个工作区的路径无法用于移动。',
+      'move.err.notDirectory': '源路径或目标路径不是文件夹，没有执行移动。',
+      'move.err.moveFailed': '文件夹移动失败，工作区仍在原位置。',
+      'move.err.registryRolledBack': 'DSH 无法更新工作区路径，文件夹和登记信息已经回滚。',
+      'move.err.rollbackFailed': '移动失败，而且自动回滚没有完成。请先检查原路径和新路径以及插件日志，再决定下一步。',
+      'move.err.unsupported': '当前运行的 DSH 版本不支持这个操作。',
+      'move.err.internal': '移动工作区时发生内部错误。引擎会尽量回滚已完成的步骤；重试前请检查插件日志以及原路径和新路径。',
+      'move.err.untrusted': '本机安全检查拒绝了该请求。请刷新 DSH 后重试。',
+      'move.err.badRequest': '移动请求无效。请关闭并重新打开对话框，再预览一次。',
+      'move.err.network': '无法连接本机 DSH 服务，请确认 DSH 仍在运行。',
+      'move.err.unknown': '移动失败：',
       'color.blue': '蓝',
       'color.sky': '天蓝',
       'color.cyan': '青',
@@ -3321,6 +3703,11 @@ window.__ModuleLoader__.load({
       followColors: en.followColors,
       followCustomColor: en.followCustomColor,
       followResetColor: en.followResetColor,
+    }
+    /* Keep the existing non-Chinese catalogues readable by falling back to the
+     * English move dialog strings; en and zh below carry their own translations. */
+    for (const key of Object.keys(en)) {
+      if (key.startsWith('move.')) extraStrings[key] = en[key]
     }
 
     function warn(error, label) {
@@ -3620,6 +4007,11 @@ window.__ModuleLoader__.load({
               id: 'sub-workspace-manage',
               label: t('sub.manage'),
               run: () => openDialog({ ...payload, mode: 'manage' }),
+            },
+            {
+              id: 'workspace-move',
+              label: t('move.menu'),
+              run: () => openDialog({ ...payload, mode: 'move' }),
             },
             {
               id: 'sub-workspace-create',

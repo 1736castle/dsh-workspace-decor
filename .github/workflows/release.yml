@@ -1,0 +1,39 @@
+name: Publish verified release asset
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/release.yml"
+      - ".github/release-assets/dsh-workspace-decor-0.11.0.zip"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify artifact, create release and upload exact zip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          TAG="v${VERSION}"
+          ASSET=".github/release-assets/dsh-workspace-decor-${VERSION}.zip"
+          test -f "$ASSET"
+          printf '%s  %s\n' '81e9e4f6b8f297b4e7bae392a9582dded10d3e40c1487ec4deccdb73401b17cc' "$ASSET" | sha256sum -c -
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ASSET" --clobber
+          else
+            gh release create "$TAG" "$ASSET" \
+              --title "dsh-workspace-decor v${VERSION}" \
+              --notes-file ".github/release-notes-v${VERSION}.md" \
+              --verify-tag
+          fi
+          gh release view "$TAG" --json url,isDraft,tagName,publishedAt,assets

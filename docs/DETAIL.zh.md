@@ -50,6 +50,7 @@
 - 侧栏跳转按 `data-row-key="workspace:<id>"` 找到项目行，向上走到它的 `groupSection` 区块，再找到最近一个计算样式 `overflow-y` 为 `auto`/`scroll` 且确实可滚动的祖先（`scrollHeight > clientHeight`）；把该容器滚到区块接近垂直居中（可见高度一半在上方，并限制在容器的滚动范围内），先跳一次，并在区块安定下来之前按 90ms 短间隔重试。切换器选项目或新建会话后跑同一次跳转——进入别的项目会往那个区块里插一行新会话，下面所有块整体下移——随后从 260ms 起每 160ms 只做一次干跑测距，连续两次判定已到位（或最多 8 趟）就停，不再在固定时刻补跳三次。
 - 同步只扫描一遍侧栏：先建立工作区 id、标题到行的快照，行装饰、分组、选择器菜单、两个标签和诊断都复用这份快照；打开切换器时也复用同一份快照建列表，标题查找因此不再逐项重扫侧栏。输入框标签的紧凑态由 `ResizeObserver` 观察输入框卡片宽度来切换，读宽度不再强制同步布局（120 个标签的侧栏上，这才是每次同步最贵的一步）。`MutationObserver` 会过滤掉宿主每帧改写的样式属性、插件自己写下的标记和会话流式渲染的无关变更，空闲时同步不会被反复唤醒。
 - 标题栏标签是 `conversation.session.header.utilities` 上的真正插槽占用者；该位置不传会话 id，所以插件自己注入（`inject: (sessionId) => ({ decorSessionId: sessionId })`），再通过客户端的 `useWorkspaces` hook（`items[].sessionIds`）解析项目。消息末尾标签是追加在最后一个 `[data-chat-flow-kind="turn-tail"]` 行 meta 组之后的 DOM 节点。
+- DSH 0.3.0-rc.5 把 `uiSession.sessionStatus` 拆成独立的追踪服务，因此客户端返回的 `inject` 列表同时声明 `uiSession` 和 `uiSession.sessionStatus`。缺少声明时，首次同步关注会话面板就会抛出 `cannot get property "uiSession.sessionStatus" without inject`，DSH 会撤销整个客户端 effect。`npm test`（以及 `prepack`）现在运行 `scripts/check-dsh-compat.mjs`，检查动态获取的服务和这个属性级依赖都保持声明。
 
 ## 安装
 

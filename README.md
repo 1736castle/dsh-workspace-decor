@@ -33,6 +33,10 @@ Give every project in the DeepSeek Harness sidebar an icon and a colour — on i
 
 DSH 侧栏里每个工作区是一个项目块：项目行 + 它下面的会话。这个插件让每个项目拥有自己的图标和颜色，并把这个颜色带到所有"你可能选错项目"的地方，让侧栏读起来像分好颜色的章节，而不是一长串同名条目。
 
+### 0.10.1 更新要点
+
+- **适配 DSH 0.3.0-rc.5**：补上 `uiSession.sessionStatus` 的显式注入。DSH 0.3 把它拆成独立服务后，旧版会在启动时抛出 `cannot get property "uiSession.sessionStatus" without inject` 并撤销客户端，导致侧栏图标、颜色、项目切换标签和关注会话面板全部不生效。现在这些功能在新版 DSH 上恢复；`npm test` 新增客户端服务依赖自检，打包前自动拦截回归。
+
 ### 0.10.0 更新要点
 
 - **配色与标题文字颜色**：颜色预设 12 → 30，新增自定义颜色（系统取色器 + 十六进制输入）；项目标题可单独设置文字颜色（30 个预设色、自定义或默认），并把文字色带到项目行、切换器和会话标签；子工作区可继承父工作区的背景色与文字色。
@@ -102,6 +106,10 @@ MIT
 ### What it is
 
 Every workspace in the DSH sidebar renders as one project block: the project row plus the sessions below it. This plugin gives each project its own icon and colour and carries that colour everywhere you might pick or mis-pick a project, so the sidebar reads as colour-coded sections instead of one long list of similar titles.
+
+### What's new in 0.10.1
+
+- **DSH 0.3.0-rc.5 compatibility** — declare `uiSession.sessionStatus` as an explicit client dependency. DSH 0.3 split it into a tracked service of its own; the old declaration failed at startup with `cannot get property "uiSession.sessionStatus" without inject` and rolled back the client, so sidebar icons and colours, project chips and the followed-conversations panel did not appear. They are restored on the new DSH, and `npm test` now guards the client's service declarations before packing.
 
 ### What's new in 0.10.0
 

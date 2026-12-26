@@ -3645,7 +3645,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'contextMenus', 'locale', 'workspaces', 'uiWorkspace', 'sessions', 'uiSession'],
+      inject: ['slots', 'contextMenus', 'locale', 'workspaces', 'uiWorkspace', 'sessions', 'uiSession', 'uiSession.sessionStatus'],
       apply,
     }
   },

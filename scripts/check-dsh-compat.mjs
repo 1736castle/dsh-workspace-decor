@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* Pre-pack guard for tracked client-service declarations.
+/* Pre-pack guard for DSH client declarations and the client-only relation design.
  *
  * DSH 0.3.0-rc.5 exposes uiSession.sessionStatus as its own tracked Cordis
  * service. Reading it through uiSession without declaring the property makes
@@ -7,10 +7,9 @@
  *
  *   cannot get property "uiSession.sessionStatus" without inject
  *
- * Because the read happens inside the client effect, the failure rolls the
- * whole client back while the host plugin row still looks active. Keep the
- * declaration beside every other service used by the browser half. See the
- * DSH 0.3.0-rc.5 upgrade notes and src/client's ui-session service.
+ * Keep that declaration beside every other service used by the browser half.
+ * The workspace hierarchy in 0.12.0 must remain browser-local: no host route,
+ * no filesystem move, no DSH registry write.
  */
 import { existsSync, readFileSync } from 'fs'
 import { dirname, join } from 'path'
@@ -20,7 +19,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const client = readFileSync(join(root, 'client.js'), 'utf8')
 
 function fail(message) {
-  console.error('client service declaration check FAILED: ' + message)
+  console.error('client compatibility check FAILED: ' + message)
   process.exit(1)
 }
 
@@ -33,50 +32,66 @@ if (services.length === 0) fail('client.js inject array is empty')
 const duplicates = services.filter((name, index) => services.indexOf(name) !== index)
 if (duplicates.length > 0) fail('duplicate inject names: ' + [...new Set(duplicates)].join(', '))
 
-/* uiSession.sessionStatus is a property-level cordis service. When the client
- * reads sessionStatus, both the parent and the property must be declared. */
 if (/serviceOf\(['"]uiSession['"]\)[\s\S]{0,160}?\.sessionStatus|uiService\??\.sessionStatus/.test(client)) {
   for (const name of ['uiSession', 'uiSession.sessionStatus']) {
     if (!services.includes(name)) fail('client reads uiSession.sessionStatus but inject is missing ' + name)
   }
 }
 
-/* Every service fetched dynamically through serviceOf() must be declared.
- * contextMenus, slots and locale are accessed directly on ctx and are listed
- * explicitly below as well. */
 const required = new Set(['slots', 'contextMenus', 'locale'])
 for (const match of client.matchAll(/serviceOf\(['"]([^'"]+)['"]\)/g)) required.add(match[1])
 for (const name of required) {
   if (!services.includes(name)) fail('client uses service ' + name + ' but inject is missing it')
 }
 
-/* The move operation spans a browser half and a host module. Keep the shared
- * constants together, and make sure the host module and its tests ship in the
- * archive instead of silently leaving the route unimplemented after packing. */
+/* The hierarchy is metadata only. Keep the old host-backed move completely out
+ * of the browser bundle so a regression cannot move folders behind the UI. */
+for (const forbidden of ['MOVE_ENDPOINT', 'requestWorkspaceMove', 'workspace-decor/move', 'MOVE_HEADER']) {
+  if (client.includes(forbidden)) fail('client still contains physical move protocol: ' + forbidden)
+}
+for (const needed of [
+  "const RELATION_KEY = 'dsh-workspace-decor.relations.v1'",
+  'function relationForestOf(',
+  'function relationCandidateInfo(',
+  'function relationPlanFor(',
+  'function moveWorkspaceRelation(',
+  'function syncRelationLayout(',
+  'window.localStorage.setItem(RELATION_KEY, JSON.stringify({ version: 1, parents: next }))',
+  "data-dws-relation-dialog",
+]) {
+  if (!client.includes(needed)) fail('client is missing relation implementation: ' + needed)
+}
+for (const stale of ["t('move.", "'move.menu'", "'move.title'", 'function MoveCard(', 'mode: \'move\'']) {
+  if (client.includes(stale)) fail('client still references the retired move dialog: ' + stale)
+}
+
 const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const packedFiles = Array.isArray(manifest.files) ? manifest.files : []
-for (const file of ['lib/move-workspace.js', 'index.js', 'test/move-workspace.test.mjs', 'test/move-ui.test.mjs', '安装说明.md']) {
+for (const file of ['index.js', 'client.js', 'test/relation.test.mjs', 'test/relation-ui.test.mjs', '安装说明.md', 'README.md', 'docs/DETAIL.zh.md']) {
   if (!packedFiles.includes(file)) fail('package.json files is missing ' + file)
   if (!existsSync(join(root, file))) fail('required distribution file is missing: ' + file)
 }
-const host = readFileSync(join(root, 'index.js'), 'utf8')
-if (!/from\s+['"]\.\/lib\/move-workspace\.js['"]/.test(host)) fail('index.js does not import the move engine from ./lib/move-workspace.js')
-if (!/ctx\.effect\s*\(/.test(host)) fail('index.js does not mount the move route through a Cordis effect')
-const engine = readFileSync(join(root, 'lib/move-workspace.js'), 'utf8')
-const clientEndpoint = client.match(/const MOVE_ENDPOINT = ['"]([^'"]+)['"]/)
-const engineEndpoint = engine.match(/export const MOVE_API_PATH = ['"]([^'"]+)['"]/)
-const clientHeader = client.match(/const MOVE_HEADER = ['"]([^'"]+)['"]/)
-const engineHeader = engine.match(/export const MOVE_HEADER = ['"]([^'"]+)['"]/)
-if (clientEndpoint === null || engineEndpoint === null || clientEndpoint[1] !== engineEndpoint[1]) fail('browser and host move API paths disagree')
-if (clientHeader === null || engineHeader === null || clientHeader[1] !== engineHeader[1]) fail('browser and host move request headers disagree')
-const testScript = manifest.scripts && typeof manifest.scripts.test === 'string' ? manifest.scripts.test : ''
-if (!testScript.includes('test/move-workspace.test.mjs') || !testScript.includes('test/move-ui.test.mjs')) fail('package.json test script does not run both move suites')
-if (engineEndpoint === null || clientHeader === null) fail('move protocol constants are missing')
+if (packedFiles.some(file => file.includes('move-workspace') || file.includes('move-ui'))) fail('package.json files still ships the retired physical move files')
+if (existsSync(join(root, 'lib/move-workspace.js'))) fail('retired lib/move-workspace.js must not exist')
+for (const file of ['test/move-workspace.test.mjs', 'test/move-ui.test.mjs']) {
+  if (existsSync(join(root, file))) fail('retired move test must not exist: ' + file)
+}
 
-console.log('client service declaration check OK')
+const host = readFileSync(join(root, 'index.js'), 'utf8')
+for (const forbidden of ['webServer', 'moveWorkspace', 'node:fs', 'fs/promises', 'workspaceRegistry', 'renameSync', 'rename(']) {
+  if (host.includes(forbidden)) fail('index.js is no longer a client-only empty host plugin: ' + forbidden)
+}
+if (host.includes('move-workspace')) fail('index.js still imports the retired move engine')
+if (!/export function apply\(\) \{\}/.test(host)) fail('index.js should export the empty apply() host plugin')
+
+const testScript = manifest.scripts && typeof manifest.scripts.test === 'string' ? manifest.scripts.test : ''
+if (!testScript.includes('test/relation.test.mjs') || !testScript.includes('test/relation-ui.test.mjs')) fail('package.json test script does not run both relation suites')
+if (manifest.engines === undefined || manifest.engines.dsh !== '^0.3.0-rc.5') fail('package.json engines.dsh should stay aligned with DSH 0.3.0-rc.5')
+
+console.log('client service and relation-only check OK')
 console.log('  address : ' + client.length + ' js bytes / ' + client.split('\n').length + ' lines')
 console.log('  inject  : ' + services.join(', '))
 console.log('  guard   : uiSession.sessionStatus' + (services.includes('uiSession.sessionStatus') ? ' declared with uiSession' : ' not read by this build'))
-console.log('  move API: ' + clientEndpoint[1] + ' (' + clientHeader[1] + ': 1)')
-console.log('  package : lib/move-workspace.js, host entry, both move test files and 安装说明.md are shipped')
-console.log('  tests   : package.json test runs both move suites')
+console.log('  storage : localStorage ' + 'dsh-workspace-decor.relations.v1' + ' (browser-local hierarchy; no host route or folder move)')
+console.log('  host    : index.js exports empty apply(); retired move engine and old move tests absent')
+console.log('  package : relation tests and 安装说明.md are shipped')

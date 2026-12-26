@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/release.yml"
-      - ".github/release-assets/dsh-workspace-decor-0.11.0.zip"
+      - ".github/release-assets/dsh-workspace-decor-0.12.0.zip"
   workflow_dispatch:
 
 permissions:
@@ -29,7 +29,7 @@ jobs:
           ASSET=".github/release-assets/dsh-workspace-decor-${VERSION}.zip"
           test -f "$ASSET"
           printf 'node=%s gh=%s\n' "$(node --version)" "$(gh --version | head -n 1)" >> gh-error.log
-          printf '%s  %s\n' '81e9e4f6b8f297b4e7bae392a9582dded10d3e40c1487ec4deccdb73401b17cc' "$ASSET" | sha256sum -c - >> gh-error.log 2>&1 || { echo 'ARTIFACT_HASH_FAILED' >> gh-error.log; cat gh-error.log; exit 1; }
+          printf '%s  %s\n' '9a93ee12c3cdf3eeb72ef7f0d261d845f2422e51dfa217dc0be62a3cc57a3cf4' "$ASSET" | sha256sum -c - >> gh-error.log 2>&1 || { echo 'ARTIFACT_HASH_FAILED' >> gh-error.log; cat gh-error.log; exit 1; }
           set +e
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$ASSET" --clobber >> gh-error.log 2>&1

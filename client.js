@@ -8,6 +8,7 @@ window.__ModuleLoader__.load({
 
     const NS = 'workspace-decor'
     const STORAGE_KEY = 'dsh-workspace-decor.v1'
+    const RELATION_KEY = 'dsh-workspace-decor.relations.v1'
     const ROW_PREFIX = 'workspace:'
     const SIDEBAR_SCOPE = '[class*="_sidebar"]'
     const ICONS = [
@@ -84,6 +85,15 @@ window.__ModuleLoader__.load({
       if (item === null || item === undefined) return ''
       if (typeof item.title === 'string' && item.title !== '') return item.title
       return baseNameOf(item.path || '') || (typeof item.workspaceId === 'string' ? item.workspaceId : '')
+    }
+    function relationWorkspaceTitle(item) {
+      // DSH stores the built-in workspace under the internal title
+      // "default-workspace" but presents it as a localized label. Relation
+      // dialogs must speak the same language as the sidebar. Current DSH
+      // builds give it a UUID workspaceId, so recognize the reserved title too.
+      const title = workspaceItemTitle(item)
+      if (title === 'default-workspace' || (item !== null && item !== undefined && item.workspaceId === 'default-workspace')) return translate('relation.defaultWorkspace')
+      return title
     }
     function workspaceTreeOf(workspaces, sortByTitle = false) {
       const items = Array.isArray(workspaces)
@@ -166,11 +176,12 @@ window.__ModuleLoader__.load({
     function parentWorkspaceIdOf(workspaceId) {
       const items = workspaceItems()
       const key = items.map(item => String(item && item.workspaceId || '') + '\u0000' + String(item && item.path || '')).join('\u0001')
+        + '\u0002' + JSON.stringify(relationParents || {})
       if (key !== parentCacheKey) {
         parentCacheKey = key
-        const tree = workspaceTreeOf(items, false)
+        const forest = relationForestOf(items, relationParents, false)
         const map = new Map()
-        for (const [id, node] of tree.map) {
+        for (const [id, node] of forest.map) {
           if (node.parent !== null) map.set(id, node.parent)
         }
         parentCacheMap = map
@@ -226,7 +237,7 @@ window.__ModuleLoader__.load({
       }
       const items = workspaceItems()
       if (items.length < 2) return items.length
-      const tree = workspaceTreeOf(items, true)
+      const tree = relationForestOf(items, relationParents, true)
       const order = tree.order.map(item => item.workspaceId)
       const working = items.map(item => item.workspaceId)
       for (let index = 0; index < order.length; index += 1) {
@@ -293,115 +304,169 @@ window.__ModuleLoader__.load({
       children.sort((a, b) => String(a.item.path).localeCompare(String(b.item.path)))
       return { parent, path: rawPath, children, base }
     }
-    /* Moving an existing workspace: the browser only proposes targets and
-     * renders the preview. The host route validates and performs the move. */
-    const MOVE_ENDPOINT = '/workspace-decor/move'
-    const MOVE_HEADER = 'x-dsh-workspace-decor-move'
-    const MOVE_ERROR_KEYS = {
-      E_ACTIVE: 'move.err.active',
-      E_ACTIVITY_UNAVAILABLE: 'move.err.activityUnavailable',
-      E_DEST_CONFLICT: 'move.err.destConflict',
-      E_DEST_REGISTERED: 'move.err.destRegistered',
-      E_DEST_UNAVAILABLE: 'move.err.destUnavailable',
-      E_CROSS_DEVICE: 'move.err.crossDevice',
-      E_TARGET_NOT_WRITABLE: 'move.err.targetNotWritable',
-      E_ALREADY_CHILD: 'move.err.alreadyChild',
-      E_TARGET_SELF: 'move.err.self',
-      E_TARGET_INSIDE_SOURCE: 'move.err.insideSource',
-      E_STALE_PREVIEW: 'move.err.stalePreview',
-      E_SOURCE_PATH_CHANGED: 'move.err.pathChanged',
-      E_TARGET_PATH_CHANGED: 'move.err.pathChanged',
-      E_REGISTRY_CHANGED: 'move.err.pathChanged',
-      E_SOURCE_MISSING: 'move.err.missing',
-      E_TARGET_MISSING: 'move.err.missing',
-      E_WORKSPACE_NOT_FOUND: 'move.err.missing',
-      E_ROOT_UNSUPPORTED: 'move.err.unsupportedPath',
-      E_SOURCE_PATH_UNSUPPORTED: 'move.err.unsupportedPath',
-      E_TARGET_PATH_UNSUPPORTED: 'move.err.unsupportedPath',
-      E_SOURCE_NOT_DIRECTORY: 'move.err.notDirectory',
-      E_TARGET_NOT_DIRECTORY: 'move.err.notDirectory',
-      E_MOVE_FAILED: 'move.err.moveFailed',
-      E_REGISTRY_FAILED: 'move.err.registryRolledBack',
-      E_REGISTRY_INCONSISTENT: 'move.err.registryRolledBack',
-      E_REGISTRY_UPDATE_FAILED: 'move.err.registryRolledBack',
-      E_REGISTRY_BAD_RESULT: 'move.err.registryRolledBack',
-      E_ROLLBACK_FAILED: 'move.err.rollbackFailed',
-      E_UNSUPPORTED: 'move.err.unsupported',
-      E_INTERNAL: 'move.err.internal',
-      E_UNTRUSTED: 'move.err.untrusted',
-      E_HEADER_REQUIRED: 'move.err.badRequest',
-      E_BAD_REQUEST: 'move.err.badRequest',
-      E_PAYLOAD_TOO_LARGE: 'move.err.badRequest',
-      E_NETWORK: 'move.err.network',
-      E_HTTP: 'move.err.internal',
+    /* Logical parent links live only in this browser profile. They never move a
+     * folder and never change a DSH workspace record. Native path nesting still
+     * works underneath. An explicit link overrides it; null is an explicit root
+     * override so a natively nested workspace can also be lifted to the top. */
+    const RELATION_ERROR_KEYS = {
+      E_SELF: 'relation.err.self',
+      E_DESCENDANT: 'relation.err.descendant',
+      E_SAME_PARENT: 'relation.err.sameParent',
+      E_SOURCE_MISSING: 'relation.err.sourceMissing',
+      E_TARGET_MISSING: 'relation.err.targetMissing',
+      E_NOT_CHILD: 'relation.err.notChild',
+      E_STORAGE: 'relation.err.storage',
     }
-    function isAbsoluteWorkspacePath(value) {
-      return typeof value === 'string' && /^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(value.trim())
+    function relationFailure(code) {
+      const error = new Error(code)
+      error.code = code
+      return error
     }
-    function isWorkspaceRoot(value) {
-      const normalized = normalizePath(String(value).trim())
-      return normalized === '' || /^[A-Za-z]:$/.test(normalized)
-        || normalized === '/' || /^\/\/[^/]+\/[^/]+$/.test(normalized)
-    }
-    function moveCandidateInfo(workspaces, sourceId) {
-      const items = (Array.isArray(workspaces) ? workspaces : []).filter(item =>
-        item !== null && item !== undefined && typeof item.workspaceId === 'string' && item.workspaceId !== '')
-      const source = items.find(item => item.workspaceId === sourceId) || null
-      if (source === null || typeof source.path !== 'string' || source.path.trim() === '') {
-        return { source, path: '', candidates: [], reason: 'noPath' }
-      }
-      if (!isAbsoluteWorkspacePath(source.path) || isWorkspaceRoot(source.path)) {
-        return { source, path: '', candidates: [], reason: 'invalidSource' }
-      }
-      const sourcePath = normalizePath(source.path)
-      const sourceLower = sourcePath.toLowerCase()
-      const folderName = baseNameOf(sourcePath).toLowerCase()
-      const sourceNode = workspaceTreeOf(items, false).map.get(sourceId) || null
-      const currentParentId = sourceNode !== null && sourceNode.parent !== null ? sourceNode.parent : null
-      const registered = new Set(items.map(item =>
-        typeof item.path === 'string' && item.path.trim() !== '' ? normalizePath(item.path).toLowerCase() : ''))
-      const candidates = items.filter(item => {
-        if (item.workspaceId === sourceId || item.workspaceId === currentParentId) return false
-        if (!isAbsoluteWorkspacePath(item.path) || isWorkspaceRoot(item.path)) return false
-        const targetLower = normalizePath(item.path).toLowerCase()
-        if (targetLower === sourceLower || targetLower.startsWith(sourceLower + '/')) return false
-        if (registered.has(targetLower + '/' + folderName)) return false
-        return true
-      }).sort((a, b) => workspaceItemTitle(a).localeCompare(workspaceItemTitle(b), undefined, { numeric: true, sensitivity: 'base' }))
-      return { source, path: sourcePath, candidates, reason: candidates.length > 0 ? '' : 'noTargets' }
-    }
-    function moveErrorText(error) {
+    function relationErrorText(error) {
       const code = error !== null && error !== undefined && typeof error.code === 'string' ? error.code : ''
-      const key = Object.prototype.hasOwnProperty.call(MOVE_ERROR_KEYS, code) ? MOVE_ERROR_KEYS[code] : null
+      const key = Object.prototype.hasOwnProperty.call(RELATION_ERROR_KEYS, code) ? RELATION_ERROR_KEYS[code] : null
       if (key !== null) return translate(key)
-      return translate('move.err.unknown') + ' ' + errorText(error)
+      return translate('relation.err.unknown') + ' ' + errorText(error)
     }
-    async function requestWorkspaceMove(action, payload) {
-      let response
-      try {
-        response = await window.fetch(MOVE_ENDPOINT, {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: {
-            'content-type': 'application/json',
-            [MOVE_HEADER]: '1',
-          },
-          body: JSON.stringify({ action, ...payload }),
+    function uniqueWorkspaceItems(workspaces) {
+      const items = []
+      const seen = new Set()
+      for (const item of Array.isArray(workspaces) ? workspaces : []) {
+        if (item === null || item === undefined || typeof item.workspaceId !== 'string' || item.workspaceId === '') continue
+        if (seen.has(item.workspaceId)) continue
+        seen.add(item.workspaceId)
+        items.push(item)
+      }
+      return items
+    }
+    function wouldCreateRelationCycle(parents, childId, parentId) {
+      let cursor = parentId
+      const seen = new Set([childId])
+      while (typeof cursor === 'string' && cursor !== '') {
+        if (seen.has(cursor)) return true
+        seen.add(cursor)
+        cursor = Object.prototype.hasOwnProperty.call(parents, cursor) ? parents[cursor] : null
+      }
+      return false
+    }
+    function relationForestOf(workspaces, rawParents, sortByTitle = false) {
+      const items = uniqueWorkspaceItems(workspaces)
+      const base = workspaceTreeOf(items, false)
+      const effective = {}
+      for (const [id, node] of base.map) {
+        if (node.parent !== null) effective[id] = node.parent
+      }
+      const raw = rawParents !== null && typeof rawParents === 'object' && rawParents.parents !== undefined && rawParents.parents !== null && typeof rawParents.parents === 'object'
+        ? rawParents.parents
+        : (rawParents !== null && typeof rawParents === 'object' ? rawParents : {})
+      const custom = {}
+      for (const childId of Object.keys(raw)) {
+        const parentId = raw[childId]
+        if (!base.map.has(childId)) continue
+        if (parentId === null) {
+          delete effective[childId]
+          custom[childId] = null
+          continue
+        }
+        if (typeof parentId !== 'string' || !base.map.has(parentId)) continue
+        if (parentId === childId || wouldCreateRelationCycle(effective, childId, parentId)) continue
+        custom[childId] = parentId
+        effective[childId] = parentId
+      }
+      const nodes = new Map()
+      for (const item of items) {
+        nodes.set(item.workspaceId, {
+          id: item.workspaceId,
+          item,
+          title: relationWorkspaceTitle(item),
+          path: typeof item.path === 'string' ? normalizePath(item.path) : '',
+          children: [],
+          parent: null,
         })
-      } catch (error) {
-        const networkError = new Error(typeof error === 'object' && error !== null && error.message ? error.message : translate('move.err.network'))
-        networkError.code = 'E_NETWORK'
-        throw networkError
       }
-      let body = null
-      try { body = await response.json() } catch (error) { body = null }
-      if (!response.ok || body === null || body === undefined || body.ok !== true) {
-        const info = body !== null && body !== undefined && body.error !== null && typeof body.error === 'object' ? body.error : {}
-        const failure = new Error(typeof info.message === 'string' && info.message !== '' ? info.message : 'HTTP ' + response.status)
-        failure.code = typeof info.code === 'string' && info.code !== '' ? info.code : 'E_HTTP'
-        throw failure
+      const roots = []
+      for (const item of items) {
+        const node = nodes.get(item.workspaceId)
+        const parentId = Object.prototype.hasOwnProperty.call(effective, node.id) ? effective[node.id] : null
+        const parent = parentId === null ? null : nodes.get(parentId) || null
+        if (parent !== null && parent !== node) {
+          node.parent = parent.id
+          parent.children.push(node)
+        } else {
+          roots.push(node)
+        }
       }
-      return body.data
+      const byTitle = (a, b) => a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: 'base' })
+      const order = []
+      const walk = (node) => {
+        if (sortByTitle) node.children.sort(byTitle)
+        order.push(node.item)
+        for (const child of node.children) walk(child)
+      }
+      if (sortByTitle) roots.sort(byTitle)
+      for (const root of roots) walk(root)
+      return { roots, order, map: nodes, effectiveParents: effective, customParents: custom }
+    }
+    function relationDescendantIds(effectiveParents, workspaceId) {
+      const result = new Set()
+      let changed = true
+      while (changed) {
+        changed = false
+        for (const childId of Object.keys(effectiveParents)) {
+          if (result.has(childId)) continue
+          const parentId = effectiveParents[childId]
+          if (parentId === workspaceId || result.has(parentId)) {
+            result.add(childId)
+            changed = true
+          }
+        }
+      }
+      return result
+    }
+    function relationCandidateInfo(workspaces, rawParents, sourceId) {
+      const items = uniqueWorkspaceItems(workspaces)
+      const source = items.find(item => item.workspaceId === sourceId) || null
+      if (source === null) return { source: null, candidates: [], currentParentId: null, descendantCount: 0, reason: 'invalidSource' }
+      const forest = relationForestOf(items, rawParents, false)
+      const currentParentId = Object.prototype.hasOwnProperty.call(forest.effectiveParents, sourceId) ? forest.effectiveParents[sourceId] : null
+      const descendants = relationDescendantIds(forest.effectiveParents, sourceId)
+      const candidates = items.filter(item => item.workspaceId !== sourceId
+        && !descendants.has(item.workspaceId)
+        && item.workspaceId !== currentParentId)
+        .sort((a, b) => relationWorkspaceTitle(a).localeCompare(relationWorkspaceTitle(b), undefined, { numeric: true, sensitivity: 'base' }))
+      return { source, candidates, currentParentId, descendantCount: descendants.size, reason: candidates.length > 0 ? '' : 'noTargets' }
+    }
+    function relationPlanFor(rawParents, workspaces, sourceId, targetId, detach) {
+      const forest = relationForestOf(workspaces, rawParents, false)
+      if (!forest.map.has(sourceId)) throw relationFailure('E_SOURCE_MISSING')
+      if (detach) {
+        const hasCustom = Object.prototype.hasOwnProperty.call(forest.customParents, sourceId)
+        if (!Object.prototype.hasOwnProperty.call(forest.effectiveParents, sourceId)) throw relationFailure('E_NOT_CHILD')
+        const nativeParent = workspaceTreeOf(uniqueWorkspaceItems(workspaces), false).map.get(sourceId).parent
+        const next = { ...forest.customParents }
+        // Removing a custom edge normally falls back to native path nesting.
+        // A native child lifted to the top therefore needs an explicit null root.
+        if (nativeParent !== null) next[sourceId] = null
+        else delete next[sourceId]
+        return next
+      }
+      if (!forest.map.has(targetId)) throw relationFailure('E_TARGET_MISSING')
+      if (targetId === sourceId) throw relationFailure('E_SELF')
+      if (relationDescendantIds(forest.effectiveParents, sourceId).has(targetId)) throw relationFailure('E_DESCENDANT')
+      if (forest.effectiveParents[sourceId] === targetId) throw relationFailure('E_SAME_PARENT')
+      return { ...forest.customParents, [sourceId]: targetId }
+    }
+    function relationTrailText(workspaces, rawParents, workspaceId) {
+      const forest = relationForestOf(workspaces, rawParents, false)
+      const titles = []
+      const seen = new Set()
+      let cursor = workspaceId
+      while (typeof cursor === 'string' && cursor !== '' && forest.map.has(cursor) && !seen.has(cursor)) {
+        seen.add(cursor)
+        titles.unshift(forest.map.get(cursor).title)
+        cursor = Object.prototype.hasOwnProperty.call(forest.effectiveParents, cursor) ? forest.effectiveParents[cursor] : null
+      }
+      return titles.join(' › ')
     }
     /* The same percentage reads stronger on white than on near-black, so the
      * tint is lighter in the light palette. */
@@ -700,6 +765,11 @@ window.__ModuleLoader__.load({
       'background:var(--dws-accent-soft,rgba(76,141,255,.12));border:1px solid var(--dws-accent-line,rgba(76,141,255,.35));}',
       '.dws-moveSuccessHead{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;}',
       '.dws-nestedCount{font-size:11px;opacity:.7;margin:0;}',
+      /* logical workspace hierarchy: the relation table drives order and indent ---- */
+      '[data-dws-rel-list="1"]{display:flex!important;flex-direction:column;align-items:stretch;min-width:0;}',
+      '[data-dws-rel-flatten="1"]{display:contents!important;}',
+      '[data-dws-rel-list="1"] [data-dws-relation-child="1"]{margin-left:calc(var(--dws-rel-depth,0) * 14px);',
+      'border-left:2px solid var(--dws-rel-line,rgba(128,128,128,.35));padding-left:2px;box-sizing:border-box;}',
       '.dws-card:focus{outline:none;}',
       '@media (max-width:380px){',
       '.dws-cells{grid-template-columns:repeat(8,1fr);}',
@@ -729,7 +799,39 @@ window.__ModuleLoader__.load({
     }
 
     let entries = readEntries()
+    function readRelationParents() {
+      try {
+        const parsed = JSON.parse(window.localStorage.getItem(RELATION_KEY) || '{}')
+        const raw = parsed !== null && typeof parsed === 'object' && parsed.parents !== null && typeof parsed.parents === 'object' ? parsed.parents : {}
+        const parents = {}
+        for (const childId of Object.keys(raw)) {
+          const parentId = raw[childId]
+          if (parentId === null || (typeof parentId === 'string' && parentId !== '' && parentId !== childId)) parents[childId] = parentId
+        }
+        return parents
+      } catch (error) {
+        return {}
+      }
+    }
+    let relationParents = readRelationParents()
     let dialog = null
+    function persistRelationParents(next) {
+      try {
+        window.localStorage.setItem(RELATION_KEY, JSON.stringify({ version: 1, parents: next }))
+      } catch (error) {
+        const failure = relationFailure('E_STORAGE')
+        failure.cause = error
+        throw failure
+      }
+      relationParents = next
+      notify()
+      scheduleSync()
+    }
+    function moveWorkspaceRelation(sourceId, targetId, detach = false) {
+      const next = relationPlanFor(relationParents, workspaceItems(), sourceId, targetId, detach)
+      persistRelationParents(next)
+      return next
+    }
     let dialogBusy = false
     let translate = key => key
     const listeners = new Set()
@@ -997,7 +1099,9 @@ window.__ModuleLoader__.load({
         const picker = document.querySelectorAll('[data-dws-menu-item]').length
         const chips = document.querySelectorAll('[data-dws-turn-chip]').length
         const inputChips = document.querySelectorAll('[data-dws-input-chip]').length
-        const payload = JSON.stringify({ rows: rows.length, groups: groupCount, decorated, active: activeWorkspaceId(), picker, chips, inputChips, colors })
+        const relationForest = relationForestOf(workspaceItems(), relationParents, false)
+        const relationCount = Object.keys(relationForest.customParents).length
+        const payload = JSON.stringify({ rows: rows.length, groups: groupCount, decorated, active: activeWorkspaceId(), picker, chips, inputChips, colors, relations: relationCount, relationEdges: relationForest.customParents })
         if (payload === lastDiagnostics) return
         lastDiagnostics = payload
         window.localStorage.setItem(STORAGE_KEY + '.diagnostics', JSON.stringify({
@@ -1010,6 +1114,8 @@ window.__ModuleLoader__.load({
           chips,
           inputChips,
           colors,
+          relations: relationCount,
+          relationEdges: relationForest.customParents,
         }))
       } catch (error) { /* storage unavailable */ }
     }
@@ -1054,6 +1160,84 @@ window.__ModuleLoader__.load({
       return 'color-mix(in srgb, ' + color + ' ' + (isDarkTheme() ? 30 : 22) + '%, transparent)'
     }
     let groupCount = 0
+    function clearRelationProjection(section) {
+      dropAttr(section, 'data-dws-relation-parent')
+      dropAttr(section, 'data-dws-relation-depth')
+      dropAttr(section, 'data-dws-relation-child')
+      if (section.style.getPropertyValue('--dws-rel-line') !== '') section.style.removeProperty('--dws-rel-line')
+      if (section.style.getPropertyValue('--dws-rel-depth') !== '') section.style.removeProperty('--dws-rel-depth')
+      if (section.style.order !== '') section.style.order = ''
+    }
+    function syncRelationLayout(sections) {
+      const known = new Map()
+      for (let index = 0; index < sections.length; index += 1) {
+        const section = sections[index]
+        clearRelationProjection(section)
+        const head = groupHead(section)
+        if (head !== null && !known.has(head.workspaceId)) known.set(head.workspaceId, section)
+      }
+      for (const stale of document.querySelectorAll('[data-dws-rel-list], [data-dws-rel-flatten]')) {
+        dropAttr(stale, 'data-dws-rel-list')
+        dropAttr(stale, 'data-dws-rel-flatten')
+      }
+      const items = workspaceItems()
+      const forest = relationForestOf(items, relationParents, false)
+      if (Object.keys(forest.customParents).length === 0 || known.size === 0) return
+      const domRank = new Map()
+      for (let index = 0; index < sections.length; index += 1) {
+        const head = groupHead(sections[index])
+        if (head !== null && !domRank.has(head.workspaceId)) domRank.set(head.workspaceId, index)
+      }
+      const rank = id => domRank.has(id) ? domRank.get(id) : sections.length + forest.order.findIndex(item => item.workspaceId === id)
+      const ordered = []
+      const walk = (node, depth) => {
+        ordered.push({ node, depth })
+        const children = node.children.slice().sort((a, b) => rank(a.id) - rank(b.id))
+        for (const child of children) walk(child, depth + 1)
+      }
+      const roots = forest.roots.slice().sort((a, b) => rank(a.id) - rank(b.id))
+      for (const root of roots) walk(root, 0)
+      let ordinal = 0
+      for (const { node, depth } of ordered) {
+        const section = known.get(node.id)
+        if (section === undefined) continue
+        ordinal += 1
+        setAttr(section, 'data-dws-relation-depth', String(depth))
+        if (section.style.getPropertyValue('--dws-rel-depth') !== String(depth)) section.style.setProperty('--dws-rel-depth', String(depth))
+        if (node.parent !== null) {
+          const parentEntry = effectiveEntry(node.parent)
+          setAttr(section, 'data-dws-relation-parent', node.parent)
+          setAttr(section, 'data-dws-relation-child', '1')
+          const line = lineOf(parentEntry.color, false)
+          if (section.style.getPropertyValue('--dws-rel-line') !== line) section.style.setProperty('--dws-rel-line', line)
+        }
+        const value = String(ordinal)
+        if (section.style.order !== value) section.style.order = value
+      }
+      const pivot = sections.length > 0 ? sections[0] : null
+      if (pivot === null || pivot.parentElement === null) return
+      let common = pivot.parentElement
+      while (common !== null && common !== document.body && common !== document.documentElement) {
+        let containsAll = true
+        for (const section of sections) {
+          if (section === common || common.contains(section)) continue
+          containsAll = false
+          break
+        }
+        if (containsAll) break
+        common = common.parentElement
+      }
+      if (common === null || common === document.body) return
+      setAttr(common, 'data-dws-rel-list', '1')
+      for (const section of sections) {
+        let cursor = section.parentElement
+        while (cursor !== null && cursor !== common) {
+          if (!cursor.matches('div[class*="' + GROUP_CLASS + '"]')) setAttr(cursor, 'data-dws-rel-flatten', '1')
+          cursor = cursor.parentElement
+        }
+      }
+    }
+
     function syncGroups() {
       const sections = groupSections()
       groupCount = sections.length
@@ -1078,6 +1262,7 @@ window.__ModuleLoader__.load({
         if (section.style.getPropertyValue('--dws-group-line') !== line) section.style.setProperty('--dws-group-line', line)
         if (section.style.getPropertyValue('--dws-group-select') !== select) section.style.setProperty('--dws-group-select', select)
       }
+      syncRelationLayout(sections)
       for (const legacy of document.querySelectorAll('[data-dws-running-panel]')) legacy.remove()
     }
 
@@ -2350,7 +2535,7 @@ window.__ModuleLoader__.load({
       let roots = []
       let map = new Map()
       if (items.length > 0) {
-        const tree = workspaceTreeOf(items)
+        const tree = relationForestOf(items, relationParents, false)
         roots = tree.roots
         map = tree.map
         let node = map.get(activeId)
@@ -2895,168 +3080,137 @@ window.__ModuleLoader__.load({
       ))
     }
 
-    /* Move an existing workspace under another one. Target selection only asks
-     * the host for a read-only preview; the second, explicit confirmation sends
-     * the move with the previewed source path as an optimistic guard. */
-    function MoveCard({ payload, workspaces }) {
-      const entry = effectiveEntry(payload.workspaceId)
-      const info = moveCandidateInfo(workspaces, payload.workspaceId)
-      const candidates = info.candidates
+    /* Move an existing workspace under another one in the sidebar hierarchy.
+     * This is browser-local metadata only: no folder, DSH record, session or
+     * colour entry is touched. Selection paints a preview; confirm persists. */
+    function RelationCard({ payload, workspaces }) {
+      const sourceId = payload.workspaceId
+      const detach = payload.relationAction === 'detach'
+      const entry = effectiveEntry(sourceId)
+      const info = relationCandidateInfo(workspaces, relationParents, sourceId)
+      const forest = relationForestOf(workspaces, relationParents, false)
+      const sourceTitle = payload.displayTitle || (info.source !== null ? relationWorkspaceTitle(info.source) : sourceId)
+      const currentTrail = relationTrailText(workspaces, relationParents, sourceId) || sourceTitle
       const [targetId, setTargetId] = React.useState(null)
-      const [preview, setPreview] = React.useState(null)
-      const [busy, setBusy] = React.useState(null)
-      const [result, setResult] = React.useState(null)
+      const [resultTrail, setResultTrail] = React.useState(null)
       const [message, setMessage] = React.useState({ kind: '', text: '' })
-      const actionRef = React.useRef(null)
-      const report = (kind, text) => setMessage({ kind, text })
       const cardStyle = {
         '--dws-accent': entry.color,
         '--dws-on-accent': luminanceOf(entry.color) > 0.55 ? '#101418' : '#ffffff',
         '--dws-accent-soft': colorToSoft(entry.color),
         '--dws-accent-line': lineOf(entry.color, false),
       }
-      const chooseTarget = async (workspaceId) => {
-        if (actionRef.current !== null || result !== null) return
-        actionRef.current = 'preview'
-        dialogBusy = true
-        setTargetId(workspaceId)
-        setPreview(null)
-        setBusy('preview')
-        report('', '')
+      const selected = targetId !== null ? forest.map.get(targetId) || null : null
+      const newTrail = detach ? sourceTitle : (selected !== null ? (relationTrailText(workspaces, relationParents, selected.id) || selected.title) + ' › ' + sourceTitle : '')
+      const confirm = () => {
+        if (resultTrail !== null) return
+        if (!detach && targetId === null) return
         try {
-          const plan = await requestWorkspaceMove('preview', { sourceId: payload.workspaceId, targetId: workspaceId })
-          setPreview(plan)
+          const next = moveWorkspaceRelation(sourceId, targetId, detach)
+          const trail = relationTrailText(workspaces, next, sourceId) || sourceTitle
+          setResultTrail(trail)
+          setMessage({ kind: '', text: '' })
         } catch (error) {
-          warn(error, 'move preview')
-          setPreview(null)
-          report('error', moveErrorText(error))
-        } finally {
-          dialogBusy = false
-          actionRef.current = null
-          setBusy(null)
+          warn(error, detach ? 'detach workspace relation' : 'move workspace relation')
+          setMessage({ kind: 'error', text: relationErrorText(error) })
         }
       }
-      const confirmMove = async () => {
-        if (actionRef.current !== null || preview === null || result !== null) return
-        const expectedSourcePath = preview.sourcePath
-        actionRef.current = 'move'
-        dialogBusy = true
-        setBusy('move')
-        report('', '')
-        try {
-          const moved = await requestWorkspaceMove('move', {
-            sourceId: payload.workspaceId,
-            targetId: preview.targetId,
-            expectedSourcePath,
-          })
-          setResult(moved)
-          setPreview(null)
-          setTargetId(null)
-          report('', '')
-        } catch (error) {
-          warn(error, 'move workspace')
-          setPreview(null)
-          setTargetId(null)
-          report('error', moveErrorText(error))
-        } finally {
-          dialogBusy = false
-          actionRef.current = null
-          setBusy(null)
-        }
-      }
-      const pathRow = (key, labelKey, value) => h('div', { key, className: 'dws-pathRow' },
-        h('span', { className: 'dws-pathLabel' }, translate(labelKey)),
-        h('code', { className: 'dws-pathValue' }, value || ''))
-      const nestedCount = result !== null && typeof result.nestedCount === 'number' ? result.nestedCount : 0
-      const emptyKey = info.reason === 'noPath' ? 'sub.noPath' : (info.reason === 'invalidSource' ? 'move.invalidSource' : 'move.noTargets')
-      const successPath = result !== null ? (result.finalPath || result.destPath || '') : ''
+      const pathBlock = info.source !== null && typeof info.source.path === 'string' && info.source.path !== ''
+        ? h('div', { className: 'dws-pathRow', 'data-dws-relation-path-unchanged': '1' },
+            h('span', { className: 'dws-pathLabel' }, translate('relation.pathUnchanged')),
+            h('code', { className: 'dws-pathValue' }, normalizePath(info.source.path)))
+        : null
+      const previewBox = (key, titleKey) => h('div', { key, className: 'dws-previewBox', 'data-dws-relation-preview': detach ? 'detach' : 'move' },
+        h('div', { className: 'dws-label' }, translate(titleKey)),
+        h('div', { className: 'dws-pathRow' },
+          h('span', { className: 'dws-pathLabel' }, translate('relation.currentHierarchy')),
+          h('code', { className: 'dws-pathValue' }, currentTrail)),
+        h('div', { className: 'dws-pathRow' },
+          h('span', { className: 'dws-pathLabel' }, translate('relation.newHierarchy')),
+          h('code', { className: 'dws-pathValue', 'data-dws-relation-new-trail': '1' }, newTrail || '—')),
+        !detach && info.descendantCount > 0
+          ? h('p', { className: 'dws-nestedCount' }, translate('relation.descendants') + info.descendantCount)
+          : null,
+        pathBlock,
+      )
+      const titleText = translate(detach ? 'relation.rootTitle' : 'relation.title')
       return h('div', {
         className: 'dws-card',
         tabIndex: -1,
         role: 'dialog',
         'aria-modal': 'true',
-        'aria-label': translate('move.title'),
+        'aria-label': titleText,
+        'data-dws-relation-dialog': detach ? 'detach' : 'move',
         style: cardStyle,
         onClick: event => event.stopPropagation(),
       },
       h('div', { className: 'dws-head' },
-        h('h2', { className: 'dws-title' }, translate('move.title')),
-        h('p', { className: 'dws-sub' }, payload.displayTitle || payload.workspaceId),
+        h('h2', { className: 'dws-title' }, titleText),
+        h('p', { className: 'dws-sub' }, sourceTitle),
       ),
-      result !== null
-        ? h('div', { className: 'dws-moveSuccess', 'data-dws-move-success': '1', role: 'status', 'aria-live': 'polite' },
-            h('div', { className: 'dws-moveSuccessHead' },
-              h(Badge, { entry, size: 22 }),
-              h('span', null, result.sourceTitle || payload.displayTitle || info.source && workspaceItemTitle(info.source) || payload.workspaceId),
-            ),
-            h('p', { className: 'dws-ok' }, translate('move.success')),
-            pathRow('new-path', 'move.newPath', successPath),
-            nestedCount > 0
-              ? h('p', { className: 'dws-nestedCount' }, translate('move.nestedCount') + nestedCount)
-              : null,
+      resultTrail !== null
+        ? h('div', { className: 'dws-moveSuccess', 'data-dws-relation-success': detach ? 'detach' : 'move', role: 'status', 'aria-live': 'polite' },
+            h('div', { className: 'dws-moveSuccessHead' }, h(Badge, { entry, size: 22 }), h('span', null, sourceTitle)),
+            h('p', { className: 'dws-ok' }, translate(detach ? 'relation.successRoot' : 'relation.success')),
+            h('div', { className: 'dws-pathRow' },
+              h('span', { className: 'dws-pathLabel' }, translate('relation.currentHierarchy')),
+              h('code', { className: 'dws-pathValue', 'data-dws-relation-result-trail': '1' }, resultTrail)),
+            pathBlock,
           )
         : [
-            h('p', { key: 'hint', className: 'dws-hint' }, translate('move.hint')),
-            h('div', { key: 'target-label', className: 'dws-label' }, translate('move.targetLabel')),
-            candidates.length === 0
-              ? h('p', { key: 'empty', className: 'dws-empty', 'data-dws-move-empty': info.reason || 'none' }, translate(emptyKey))
-              : h('div', {
-                  key: 'targets',
-                  className: 'dws-moveChoices',
-                  role: 'radiogroup',
-                  'aria-label': translate('move.targetLabel'),
-                }, candidates.map(item => {
-                  const candidateEntry = effectiveEntry(item.workspaceId)
-                  const selected = targetId === item.workspaceId
-                  return h('button', {
-                    key: item.workspaceId,
-                    type: 'button',
-                    role: 'radio',
-                    className: 'dws-choice',
-                    'aria-checked': selected ? 'true' : 'false',
-                    disabled: busy !== null || result !== null,
-                    'data-dws-move-target': item.workspaceId,
-                    onClick: () => chooseTarget(item.workspaceId),
-                  },
-                  h(Badge, { entry: candidateEntry, size: 22 }),
-                  h('span', { className: 'dws-choiceText' },
-                    h('span', { className: 'dws-choiceTitle' }, workspaceItemTitle(item)),
-                    h('span', { className: 'dws-choicePath' }, normalizePath(item.path)),
-                  ),
-                  h('span', { className: 'dws-choiceRadio', 'aria-hidden': 'true' }, selected ? '●' : '○'))
-                })),
-            busy === 'preview'
-              ? h('p', { key: 'checking', className: 'dws-ok', role: 'status' }, translate('move.checking'))
-              : null,
-            preview !== null
-              ? h('div', { key: 'preview', className: 'dws-previewBox', 'data-dws-move-preview': '1' },
-                  h('div', { className: 'dws-label' }, translate('move.previewTitle')),
-                  pathRow('old-path', 'move.currentPath', preview.sourcePath),
-                  pathRow('new-path', 'move.newPath', preview.destPath),
-                  typeof preview.nestedCount === 'number' && preview.nestedCount > 0
-                    ? h('p', { className: 'dws-nestedCount' }, translate('move.nestedCount') + preview.nestedCount)
-                    : null,
-                )
-              : (busy !== 'preview' && candidates.length > 0 && targetId === null
-                  ? h('p', { key: 'select-hint', className: 'dws-hint' }, translate('move.selectHint'))
-                  : null),
+            h('p', { key: 'hint', className: 'dws-hint' }, translate(detach ? 'relation.rootHint' : 'relation.hint')),
+            detach
+              ? previewBox('detach-preview', 'relation.previewTitle')
+              : [
+                  h('div', { key: 'target-label', className: 'dws-label' }, translate('relation.targetLabel')),
+                  info.candidates.length === 0
+                    ? h('p', { key: 'empty', className: 'dws-empty', 'data-dws-relation-empty': info.reason || 'none' }, translate(info.reason === 'invalidSource' ? 'relation.invalidSource' : 'relation.noTargets'))
+                    : h('div', {
+                        key: 'targets',
+                        className: 'dws-moveChoices',
+                        role: 'radiogroup',
+                        'aria-label': translate('relation.targetLabel'),
+                      }, info.candidates.map(item => {
+                        const candidateEntry = effectiveEntry(item.workspaceId)
+                        const checked = targetId === item.workspaceId
+                        return h('button', {
+                          key: item.workspaceId,
+                          type: 'button',
+                          role: 'radio',
+                          className: 'dws-choice',
+                          'aria-checked': checked ? 'true' : 'false',
+                          disabled: resultTrail !== null,
+                          'data-dws-relation-target': item.workspaceId,
+                          onClick: () => { if (targetId !== item.workspaceId) { setTargetId(item.workspaceId); if (message.kind === 'error') setMessage({ kind: '', text: '' }) } },
+                        },
+                        h(Badge, { entry: candidateEntry, size: 22 }),
+                        h('span', { className: 'dws-choiceText' },
+                          h('span', { className: 'dws-choiceTitle' }, relationWorkspaceTitle(item)),
+                          h('span', { className: 'dws-choicePath' }, normalizePath(item.path || '')),
+                        ),
+                        h('span', { className: 'dws-choiceRadio', 'aria-hidden': 'true' }, checked ? '●' : '○'))
+                      })),
+                  selected !== null
+                    ? previewBox('move-preview', 'relation.previewTitle')
+                    : (info.candidates.length > 0 ? h('p', { key: 'select-hint', className: 'dws-hint', 'data-dws-relation-select-hint': '1' }, translate('relation.selectHint')) : null),
+                ],
             message.text !== ''
-              ? h('p', { key: 'message', className: message.kind === 'error' ? 'dws-error' : 'dws-ok', role: message.kind === 'error' ? 'alert' : 'status' }, message.text)
+              ? h('p', { key: 'message', className: message.kind === 'error' ? 'dws-error' : 'dws-ok', role: message.kind === 'error' ? 'alert' : 'status', 'data-dws-relation-message': message.kind }, message.text)
               : null,
           ],
       h('div', { className: 'dws-foot' },
-        result !== null
-          ? h('button', { type: 'button', className: 'dws-btn dws-btnPrimary', 'data-dws-move-done': '1', onClick: closeDialog }, translate('done'))
+        resultTrail !== null
+          ? h('button', { type: 'button', className: 'dws-btn dws-btnPrimary', 'data-dws-relation-done': '1', onClick: closeDialog }, translate('done'))
           : [
-              h('button', { key: 'cancel', type: 'button', className: 'dws-btn', disabled: busy !== null, onClick: closeDialog }, translate('move.cancel')),
+              h('button', { key: 'cancel', type: 'button', className: 'dws-btn', onClick: closeDialog }, translate('relation.cancel')),
               h('button', {
                 key: 'confirm',
                 type: 'button',
                 className: 'dws-btn dws-btnPrimary',
-                disabled: busy !== null || preview === null || result !== null,
-                'data-dws-move-confirm': '1',
-                onClick: confirmMove,
-              }, busy === 'move' ? translate('move.moving') : translate('move.confirm')),
+                disabled: !detach && targetId === null,
+                'data-dws-relation-confirm': detach ? 'detach' : 'move',
+                onClick: confirm,
+              }, translate(detach ? 'relation.confirmRoot' : 'relation.confirm')),
             ]),
       )
     }
@@ -3111,7 +3265,7 @@ window.__ModuleLoader__.load({
           className: 'dws-backdrop',
           style: { pointerEvents: 'auto' },
           onClick: closeDialog,
-        }, h(current.mode === 'move' ? MoveCard : (current.mode === 'create' || current.mode === 'manage' ? ManagerCard : DialogCard), { payload: current, workspaces })))
+        }, h(current.mode === 'relation' ? RelationCard : (current.mode === 'create' || current.mode === 'manage' ? ManagerCard : DialogCard), { payload: current, workspaces })))
       }
       return h('div', { className: 'dws-root', style: { pointerEvents: 'none' } }, children)
     }
@@ -3262,6 +3416,11 @@ window.__ModuleLoader__.load({
         section.style.removeProperty('--dws-group-tint')
         section.style.removeProperty('--dws-group-line')
         section.style.removeProperty('--dws-group-select')
+        clearRelationProjection(section)
+      }
+      for (const node of document.querySelectorAll('[data-dws-rel-list], [data-dws-rel-flatten]')) {
+        dropAttr(node, 'data-dws-rel-list')
+        dropAttr(node, 'data-dws-rel-flatten')
       }
       for (const item of document.querySelectorAll('[data-dws-menu-item]')) unpaint(item, 'data-dws-menu-item')
       for (const item of document.querySelectorAll('[data-dws-menu-id]')) dropAttr(item, 'data-dws-menu-id')
@@ -3360,46 +3519,35 @@ window.__ModuleLoader__.load({
       'sub.confirmRemove': 'Confirm remove',
       'sub.removed': 'Removed.',
       'sub.renamed': 'Renamed.',
-      'move.menu': 'Move to another workspace…',
-      'move.title': 'Move to another workspace',
-      'move.hint': 'Moves the whole workspace folder into the selected parent workspace folder. The workspace ID, colours, title text colour and existing sub-workspaces are preserved.',
-      'move.targetLabel': 'Parent workspace',
-      'move.selectHint': 'Select a parent workspace to preview the new path.',
-      'move.noTargets': 'There is no valid parent workspace available.',
-      'move.invalidSource': 'This workspace folder cannot be moved.',
-      'move.previewTitle': 'Move preview',
-      'move.currentPath': 'Current path',
-      'move.newPath': 'New path',
-      'move.nestedCount': 'Nested sub-workspaces moving together: ',
-      'move.confirm': 'Confirm move',
-      'move.checking': 'Checking destination…',
-      'move.moving': 'Moving…',
-      'move.cancel': 'Cancel',
-      'move.success': 'Move complete. DSH has been pointed to the new location.',
-      'move.err.active': 'An active session is using this workspace or one of its sub-workspaces. Stop those sessions or move them elsewhere first.',
-      'move.err.activityUnavailable': 'Could not verify whether active sessions are using this workspace. Nothing was moved.',
-      'move.err.destConflict': 'The target folder already contains a file or folder with the same name. Rename or remove it first.',
-      'move.err.destRegistered': 'Another registered workspace already uses the destination path.',
-      'move.err.destUnavailable': 'The destination folder is unavailable or is not a directory.',
-      'move.err.crossDevice': 'The source and target are on different drives. Cross-drive moves are not supported.',
-      'move.err.targetNotWritable': 'No permission to write to the target workspace, or its folder is currently unavailable.',
-      'move.err.alreadyChild': 'This workspace is already a sub-workspace of the selected workspace.',
-      'move.err.self': 'A workspace cannot be moved inside itself.',
-      'move.err.insideSource': 'A workspace cannot be moved inside its own sub-workspace.',
-      'move.err.stalePreview': 'The workspace changed before confirmation. Select a target and preview again.',
-      'move.err.pathChanged': 'A workspace path changed during this operation. Nothing was moved; preview again.',
-      'move.err.missing': 'The source or target workspace no longer exists. Refresh the list and try again.',
-      'move.err.unsupportedPath': 'This workspace path cannot be used for a move.',
-      'move.err.notDirectory': 'The source or target path is not a folder. Nothing was moved.',
-      'move.err.moveFailed': 'The folder move failed. The workspace remains in its original location.',
-      'move.err.registryRolledBack': 'DSH could not update the workspace path. The folder and registry were rolled back.',
-      'move.err.rollbackFailed': 'The move failed and automatic rollback was incomplete. Check both paths and the plugin log before retrying.',
-      'move.err.unsupported': 'This operation is not supported by the running DSH version.',
-      'move.err.internal': 'Internal error while moving the workspace. The engine rolls back completed steps where it can; check the plugin log and both paths before retrying.',
-      'move.err.untrusted': 'The local safety check rejected the request. Refresh DSH and try again.',
-      'move.err.badRequest': 'The move request was invalid. Close and reopen the dialog, then preview again.',
-      'move.err.network': 'Could not reach the local DSH host. Check that DSH is still running.',
-      'move.err.unknown': 'Move failed:',
+      'relation.menu': 'Move to another workspace…',
+      'relation.rootMenu': 'Move back to top level',
+      'relation.title': 'Move to another workspace',
+      'relation.rootTitle': 'Move back to top level',
+      'relation.defaultWorkspace': 'Default workspace',
+      'relation.hint': 'Only adjusts this workspace\'s parent-child position in the sidebar hierarchy. Your folders, DSH workspace records, session ownership and colours are not changed.',
+      'relation.rootHint': 'Only moves this workspace back to the top level of the sidebar hierarchy. Its folder, DSH workspace record, sessions and colours are not changed.',
+      'relation.targetLabel': 'New parent workspace',
+      'relation.selectHint': 'Select a parent workspace to preview the new hierarchy.',
+      'relation.noTargets': 'There is no other valid parent workspace available.',
+      'relation.invalidSource': 'This workspace is no longer in the list. Refresh and try again.',
+      'relation.previewTitle': 'Hierarchy preview',
+      'relation.currentHierarchy': 'Current hierarchy',
+      'relation.newHierarchy': 'New hierarchy',
+      'relation.pathUnchanged': 'Folder path (unchanged)',
+      'relation.descendants': 'Sub-workspaces that follow in the hierarchy: ',
+      'relation.confirm': 'Confirm move',
+      'relation.confirmRoot': 'Move back to top level',
+      'relation.cancel': 'Cancel',
+      'relation.success': 'Hierarchy saved. Only the sidebar parent-child relation changed; the folder, DSH workspace path, sessions and colours stayed put.',
+      'relation.successRoot': 'Moved back to top level. Only the hierarchy relation changed; the folder, DSH workspace path, sessions and colours stayed put.',
+      'relation.err.self': 'A workspace cannot be moved under itself.',
+      'relation.err.descendant': 'A workspace cannot be moved under its own sub-workspace, because that would create a loop.',
+      'relation.err.sameParent': 'This workspace is already under the selected parent.',
+      'relation.err.sourceMissing': 'This workspace no longer exists. Refresh and try again.',
+      'relation.err.targetMissing': 'The selected parent workspace no longer exists. Refresh and try again.',
+      'relation.err.notChild': 'This workspace is already at the top level.',
+      'relation.err.storage': 'Could not save the hierarchy on this machine. Nothing was changed; check browser storage and try again.',
+      'relation.err.unknown': 'Could not save the hierarchy:',
       'color.blue': 'Blue',
       'color.sky': 'Sky',
       'color.cyan': 'Cyan',
@@ -3513,46 +3661,35 @@ window.__ModuleLoader__.load({
       'sub.confirmRemove': '确认移除',
       'sub.removed': '已移除。',
       'sub.renamed': '已重命名。',
-      'move.menu': '移动到其他工作区…',
-      'move.title': '移动到其他工作区',
-      'move.hint': '会把整个工作区文件夹真实移动到所选父工作区的目录中；工作区 ID、配色、标题文字颜色以及已有子工作区都会保留。',
-      'move.targetLabel': '父工作区',
-      'move.selectHint': '先选择一个父工作区，查看移动后的新路径。',
-      'move.noTargets': '当前没有可用的父工作区。',
-      'move.invalidSource': '这个工作区的文件夹无法移动。',
-      'move.previewTitle': '移动预览',
-      'move.currentPath': '原路径',
-      'move.newPath': '新路径',
-      'move.nestedCount': '一同移动的子工作区：',
-      'move.confirm': '确认移动',
-      'move.checking': '正在检查目标…',
-      'move.moving': '正在移动…',
-      'move.cancel': '取消',
-      'move.success': '移动完成，DSH 已指向新位置。',
-      'move.err.active': '有活跃会话正在使用这个工作区或它的子工作区。请先结束这些会话，或把它们移到别处。',
-      'move.err.activityUnavailable': '无法确认是否有活跃会话正在使用这个工作区，为安全起见没有移动。',
-      'move.err.destConflict': '目标工作区内已经有同名的文件或文件夹。请先重命名或移除它。',
-      'move.err.destRegistered': '目标路径已被另一个已登记的工作区使用。',
-      'move.err.destUnavailable': '目标文件夹不可用，或者不是文件夹。',
-      'move.err.crossDevice': '源工作区和目标工作区不在同一个磁盘，当前不支持跨盘移动。',
-      'move.err.targetNotWritable': '没有写入目标工作区的权限，或目标工作区文件夹当前不可用。',
-      'move.err.alreadyChild': '这个工作区已经是所选工作区的子工作区。',
-      'move.err.self': '不能把工作区移动到它自己下面。',
-      'move.err.insideSource': '不能把工作区移动到自己的子工作区下面。',
-      'move.err.stalePreview': '确认之前工作区发生了变化。请重新选择目标并预览。',
-      'move.err.pathChanged': '操作期间工作区路径发生了变化，没有执行移动。请重新预览。',
-      'move.err.missing': '源工作区或目标工作区已不存在。请刷新列表后重试。',
-      'move.err.unsupportedPath': '这个工作区的路径无法用于移动。',
-      'move.err.notDirectory': '源路径或目标路径不是文件夹，没有执行移动。',
-      'move.err.moveFailed': '文件夹移动失败，工作区仍在原位置。',
-      'move.err.registryRolledBack': 'DSH 无法更新工作区路径，文件夹和登记信息已经回滚。',
-      'move.err.rollbackFailed': '移动失败，而且自动回滚没有完成。请先检查原路径和新路径以及插件日志，再决定下一步。',
-      'move.err.unsupported': '当前运行的 DSH 版本不支持这个操作。',
-      'move.err.internal': '移动工作区时发生内部错误。引擎会尽量回滚已完成的步骤；重试前请检查插件日志以及原路径和新路径。',
-      'move.err.untrusted': '本机安全检查拒绝了该请求。请刷新 DSH 后重试。',
-      'move.err.badRequest': '移动请求无效。请关闭并重新打开对话框，再预览一次。',
-      'move.err.network': '无法连接本机 DSH 服务，请确认 DSH 仍在运行。',
-      'move.err.unknown': '移动失败：',
+      'relation.menu': '移动到其他工作区…',
+      'relation.rootMenu': '移回顶层',
+      'relation.title': '移动到其他工作区',
+      'relation.rootTitle': '移回顶层',
+      'relation.defaultWorkspace': '默认工作区',
+      'relation.hint': '只调整这个工作区在侧栏里的父子层级关系。不会移动、重命名或删除磁盘上的文件夹，也不改变 DSH 工作区路径、会话归属或配色。',
+      'relation.rootHint': '只把这个工作区放回侧栏顶层。不会改动磁盘文件夹、DSH 工作区记录、会话或配色。',
+      'relation.targetLabel': '新的父工作区',
+      'relation.selectHint': '先选择一个父工作区，预览新的层级关系。',
+      'relation.noTargets': '没有其他可作为父工作区的工作区。',
+      'relation.invalidSource': '这个工作区已不在列表中，请刷新后重试。',
+      'relation.previewTitle': '层级预览',
+      'relation.currentHierarchy': '当前层级',
+      'relation.newHierarchy': '调整后的层级',
+      'relation.pathUnchanged': '文件夹路径（保持不变）',
+      'relation.descendants': '会随它一起改变层级的子工作区：',
+      'relation.confirm': '确认移动',
+      'relation.confirmRoot': '确认移回顶层',
+      'relation.cancel': '取消',
+      'relation.success': '层级已保存。只改了侧栏里的父子关系，文件夹、DSH 工作区路径、会话归属和配色都没有改动。',
+      'relation.successRoot': '已移回顶层。只改了层级关系，文件夹、DSH 工作区路径、会话归属和配色都没有改动。',
+      'relation.err.self': '不能把工作区移动到它自己下面。',
+      'relation.err.descendant': '不能把工作区移动到自己的子工作区下面，那会形成循环。',
+      'relation.err.sameParent': '这个工作区已经在所选父工作区下面了。',
+      'relation.err.sourceMissing': '这个工作区已不存在，请刷新后重试。',
+      'relation.err.targetMissing': '所选父工作区已不存在，请刷新后重试。',
+      'relation.err.notChild': '这个工作区已经在顶层。',
+      'relation.err.storage': '无法把层级保存到本机。没有做任何改动，请检查浏览器存储后重试。',
+      'relation.err.unknown': '保存层级失败：',
       'color.blue': '蓝',
       'color.sky': '天蓝',
       'color.cyan': '青',
@@ -3705,9 +3842,9 @@ window.__ModuleLoader__.load({
       followResetColor: en.followResetColor,
     }
     /* Keep the existing non-Chinese catalogues readable by falling back to the
-     * English move dialog strings; en and zh below carry their own translations. */
+     * English relation dialog strings; en and zh above carry their own translations. */
     for (const key of Object.keys(en)) {
-      if (key.startsWith('move.')) extraStrings[key] = en[key]
+      if (key.startsWith('relation.')) extraStrings[key] = en[key]
     }
 
     function warn(error, label) {
@@ -4010,9 +4147,16 @@ window.__ModuleLoader__.load({
             },
             {
               id: 'workspace-move',
-              label: t('move.menu'),
-              run: () => openDialog({ ...payload, mode: 'move' }),
+              label: t('relation.menu'),
+              run: () => openDialog({ ...payload, mode: 'relation' }),
             },
+            ...(Object.prototype.hasOwnProperty.call(relationForestOf(workspaceItems(), relationParents, false).effectiveParents, workspaceId)
+              ? [{
+                  id: 'workspace-move-root',
+                  label: t('relation.rootMenu'),
+                  run: () => openDialog({ ...payload, mode: 'relation', relationAction: 'detach' }),
+                }]
+              : []),
             {
               id: 'sub-workspace-create',
               label: t('sub.create'),

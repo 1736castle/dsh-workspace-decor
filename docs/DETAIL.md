@@ -41,20 +41,25 @@ DSH 0.3 exposes `uiSession.sessionStatus` as a separate tracked service. The `re
 
 Creating, renaming and removing sub-workspaces from a project dialog is DSH's own workspace management and operates on real folders. It is distinct from **Move to another workspace…**, which is the 0.12.0 logical relation table and makes no directory or registry modification. The UI labels each operation separately.
 
+## Parent-workspace cards and opacity
+
+- **Cards** — `syncRelationLayout` groups visible logical descendants under their root. When the root has children in the logical forest (even if every child is collapsed), it receives `data-dws-rel-family`, `-start`, `-root`, `-end` and the `--dws-family-bg` / `--dws-family-line` / `--dws-family-border` custom properties, so the parent keeps its rounded card, left accent and thin outline. A plain workspace without children stays in the normal `data-dws-group` style. Members are glued together with zero vertical margin and the first/last member carry the rounded corners.
+- **Opacity** — `workspaceSurfaceColor()` composes the opaque sidebar surface for the current theme (dark `rgb(28,30,35)`, light `rgb(249,250,251)`). `workspaceColorOn(color, weight, surface, opacity)` first mixes the project colour onto that surface, then blends that solid result with `transparent` only when opacity is below 100%; 0 returns `transparent`. Tints, selection, active backgrounds, accents and card colours all use this path, so the default 100% never stacks translucent layers. The value is stored in `dsh-workspace-decor.v1.workspace-opacity` (0–100, 5-point steps, key deleted at the 100% default). The appearance palette at the 🎨 button of the followed-conversations panel contains a range input, a live percentage and a reset button (`data-dws-opacity-input`, `data-dws-opacity-value`, `data-dws-opacity-reset`). `setWorkspaceOpacity` updates memory, storage, the controls and schedules a layout sync; `applyWorkspaceOpacityUI` skips rewriting a focused input so dragging is not interrupted.
+
 ## Diagnostics
 
-`dsh-workspace-decor.v1.diagnostics` reports decorated workspaces, session groups, mounted badges, the number of custom relations and the relation edges. During a live DSH check, read it from the browser console; inspect `data-dws-relation-depth`, `data-dws-relation-parent`, `data-dws-relation-child` and matching indentation/guide styles on the DOM. A failed relation write reports the cause in the dialog and the previous table remains readable.
+`dsh-workspace-decor.v1.diagnostics` reports decorated workspaces, session groups, mounted badges, the number of custom relations and the relation edges. During a live DSH check, read it from the browser console; inspect `data-dws-relation-depth`, `data-dws-relation-parent`, `data-dws-relation-child`, `data-dws-relation-hidden`, `data-dws-rel-family` / `start` / `end` / `root` / `continued`, opacity controls and matching indentation/guide styles on the DOM. A failed relation write reports the cause in the dialog and the previous table remains readable.
 
 ## Tests and packaging
 
 - `npm run check:client-id` verifies the package name, `cordis.patch.yml` insert name and client registration ID agree.
 - `npm run check:compat` verifies client dependencies, relation-table implementation, shipped file list, an empty host module and the absence of the retired move engine/tests.
-- `npm run test:move` runs `test/relation.test.mjs` and `test/relation-ui.test.mjs`, covering forest parsing, self/descendant/same-parent rejection, native nesting and explicit root override, persistence, corrupted storage and write-failure behaviour, built-in workspace localization and dialog interaction.
+- `npm run test:move` runs `test/relation.test.mjs` and `test/relation-ui.test.mjs`, covering forest parsing, self/descendant/same-parent rejection, native nesting and explicit root override, persistence, corrupted storage and write-failure behaviour, built-in workspace localization, dialog interaction, collapse hiding and parent cards, opacity defaults/blending/slider/reset/reload and the new bilingual strings.
 - The plugin has no runtime dependencies and ships its browser code prebuilt; updating the hierarchy logic requires only replacing the bundle and refreshing the DSH web UI.
 
 ## Uninstall
 
-Disable or remove `dsh-workspace-decor` in DSH plugin management. The local browser keys `dsh-workspace-decor.v1`, `dsh-workspace-decor.v1.follow.colors`, `dsh-workspace-decor.relations.v1` and the diagnostics key can be kept or cleared as desired. Uninstalling never deletes, moves or renames workspace folders and never edits the DSH registry.
+Disable or remove `dsh-workspace-decor` in DSH plugin management. The local browser keys `dsh-workspace-decor.v1`, `dsh-workspace-decor.v1.follow.colors`, `dsh-workspace-decor.v1.workspace-opacity`, `dsh-workspace-decor.relations.v1`, `dsh-workspace-decor.relation-order.v1`, `dsh-workspace-decor.relation-collapsed.v1` and the diagnostics key can be kept or cleared as desired. Uninstalling never deletes, moves or renames workspace folders and never edits the DSH registry.
 
 ## License
 

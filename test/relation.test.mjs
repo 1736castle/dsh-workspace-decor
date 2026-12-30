@@ -15,6 +15,11 @@ const injected = source.replace(
         getRelationCollapsed: () => relationCollapsed, RELATION_COLLAPSE_KEY,
         getRelationOrders: () => relationOrders, RELATION_ORDER_KEY,
         getRelationParents: () => relationParents,
+        normalizeWorkspaceOpacity, readWorkspaceOpacity, setWorkspaceOpacity, applyWorkspaceOpacityUI,
+        DEFAULT_WORKSPACE_OPACITY, WORKSPACE_OPACITY_KEY, workspaceSurfaceColor, workspaceColorOn, familyBgOf, familyLineOf, familyBorderOf,
+        tintOf, selectOf, activeBgOf,
+        applyFollowColors,
+        getWorkspaceOpacity: () => workspaceOpacityValue,
         setTestRuntime: value => { runtime = value },
         setTestTranslator: value => { translate = value },
         en, zh, extraStrings, RELATION_KEY, STORAGE_KEY,
@@ -44,6 +49,7 @@ function load(storage = new MemoryStorage()) {
       localStorage: storage,
       requestAnimationFrame() { return 1 },
       cancelAnimationFrame() {},
+      getComputedStyle() { return { backgroundColor: 'rgba(0, 0, 0, 0)' } },
     },
   }
   // Execute in this realm so returned arrays/objects compare normally with assert/strict.
@@ -623,9 +629,13 @@ test('a collapsed main workspace hides its logical sub-workspaces and restores t
     api.syncRelationLayout(list)
     for (const key of ['E', 'B', 'C']) assert.equal(attr(key, 'data-dws-relation-hidden'), '1', key + ' is hidden under collapsed parent')
     assert.equal(attr('D', 'data-dws-relation-hidden'), null)
-    assert.equal(attr('D', 'data-dws-rel-family'), null, 'collapsed family leaves no region styling behind')
-    assert.equal(attr('D', 'data-dws-rel-family-start'), null)
-    assert.equal(layout.sections.get('D').style.getPropertyValue('--dws-family-bg'), '')
+    assert.equal(attr('D', 'data-dws-rel-family'), '1', 'the parent keeps its own card after its children collapse')
+    assert.equal(attr('D', 'data-dws-rel-family-start'), '1')
+    assert.equal(attr('D', 'data-dws-rel-family-root'), '1')
+    assert.equal(attr('D', 'data-dws-rel-family-end'), '1')
+    assert.notEqual(layout.sections.get('D').style.getPropertyValue('--dws-family-bg'), '')
+    assert.notEqual(layout.sections.get('D').style.getPropertyValue('--dws-family-border'), '')
+    for (const key of ['E', 'B', 'C']) assert.equal(attr(key, 'data-dws-rel-family'), null, key + ' leaves the visible card')
     assert.equal(attr('A', 'data-dws-relation-hidden'), null)
 
     layout.setExpanded('D', true)
@@ -677,7 +687,10 @@ test('a leaf workspace with logical children gets an explicit caret and remember
     api.syncRelationLayout(list)
     assert.equal(attr('G', 'data-dws-relation-hidden'), '1', 'collapsing the leaf parent hides its logical child')
     assert.equal(attr('F', 'data-dws-relation-hidden'), null)
-    assert.equal(attr('F', 'data-dws-rel-family'), null, 'a collapsed family leaves no region styling behind')
+    assert.equal(attr('F', 'data-dws-rel-family'), '1', 'the collapsed parent still shows its own card')
+    assert.equal(attr('F', 'data-dws-rel-family-root'), '1')
+    assert.notEqual(layout.sections.get('F').style.getPropertyValue('--dws-family-bg'), '')
+    assert.equal(attr('G', 'data-dws-rel-family'), null)
     assert.equal(toggleF.getAttribute('aria-expanded'), 'false')
     assert.equal(toggleF.getAttribute('aria-label'), '展开子工作区')
     assert.equal(toggleF.textContent, '▸')
@@ -690,6 +703,7 @@ test('a leaf workspace with logical children gets an explicit caret and remember
     reloaded.api.syncRelationLayout(list)
     assert.equal(reloaded.api.getRelationCollapsed().has(layout.idsByKey.F), true)
     assert.equal(attr('G', 'data-dws-relation-hidden'), '1')
+    assert.equal(attr('F', 'data-dws-rel-family'), '1')
     assert.equal(toggleF.getAttribute('aria-expanded'), 'false')
 
     reloaded.api.toggleRelationCollapsed(layout.idsByKey.F)
@@ -743,6 +757,7 @@ test('nested leaf carets collapse only their own branch', () => {
     assert.equal(attr('H', 'data-dws-relation-hidden'), '1')
     assert.equal(attr('F', 'data-dws-relation-hidden'), null)
     assert.equal(attr('F', 'data-dws-rel-family-continued'), null)
+    assert.equal(attr('F', 'data-dws-rel-family-root'), '1')
     assert.equal(attr('G', 'data-dws-rel-family-end'), '1')
 
     api.toggleRelationCollapsed(layout.idsByKey.F)
@@ -750,7 +765,123 @@ test('nested leaf carets collapse only their own branch', () => {
     assert.equal(attr('G', 'data-dws-relation-hidden'), '1')
     assert.equal(attr('H', 'data-dws-relation-hidden'), '1')
     assert.equal(attr('F', 'data-dws-relation-hidden'), null)
+    assert.equal(attr('F', 'data-dws-rel-family'), '1')
+    assert.equal(attr('F', 'data-dws-rel-family-end'), '1')
   } finally {
     delete globalThis.document
   }
 })
+
+test('workspace surfaces are opaque by default and the opacity control blends them on demand', () => {
+  const layout = makeLayout()
+  layout.document.body.setAttribute('data-ds-dark-theme', '1')
+  globalThis.document = layout.document
+  try {
+    const { api, storage } = load()
+    assert.equal(api.WORKSPACE_OPACITY_KEY, 'dsh-workspace-decor.v1.workspace-opacity')
+    assert.equal(api.DEFAULT_WORKSPACE_OPACITY, 100)
+    assert.equal(api.normalizeWorkspaceOpacity(null), 100)
+    assert.equal(api.normalizeWorkspaceOpacity('   '), 100)
+    assert.equal(api.normalizeWorkspaceOpacity('abc'), 100)
+    assert.equal(api.normalizeWorkspaceOpacity(-5), 0)
+    assert.equal(api.normalizeWorkspaceOpacity(150), 100)
+    assert.equal(api.normalizeWorkspaceOpacity('33'), 35)
+    assert.equal(api.normalizeWorkspaceOpacity('38'), 40)
+    assert.equal(api.readWorkspaceOpacity(), 100)
+    const seeded = load(storageWithOpacity32())
+    assert.equal(seeded.api.readWorkspaceOpacity(), 30, 'a stored 32 rounds to the nearest 5 step')
+    assert.equal(seeded.api.getWorkspaceOpacity(), 30)
+
+    const items = [
+      item(layout.idsByKey.F, 'Leaf main', 'C:\\\\leafmain'),
+      item(layout.idsByKey.G, 'Leaf sub', 'C:\\\\leafsub'),
+    ]
+    api.setTestRuntime({ ctx: { get(name) { return name === 'workspaces' ? { list: { getSnapshot: () => ({ items }) } } : undefined } } })
+    api.persistRelationDrag({ [layout.idsByKey.G]: layout.idsByKey.F }, { [layout.idsByKey.F]: [layout.idsByKey.G] })
+    for (const key of ['F', 'G']) layout.add(key, false)
+    const list = ['F', 'G'].map(key => layout.sections.get(key))
+    const familyBg = () => layout.sections.get('F').style.getPropertyValue('--dws-family-bg')
+    const familyBorder = () => layout.sections.get('F').style.getPropertyValue('--dws-family-border')
+    const color = api.effectiveEntry(layout.idsByKey.F).color
+
+    api.syncRelationLayout(list)
+    assert.equal(api.workspaceSurfaceColor(), 'rgb(28, 30, 35)')
+    const solidBg = api.familyBgOf(color, 'rgb(28, 30, 35)', 100)
+    assert.equal(familyBg(), solidBg)
+    assert.equal(familyBg().includes('transparent'), false, 'default card cards are fully opaque')
+    assert.equal(familyBorder().includes('transparent'), false)
+    assert.equal(familyBg().startsWith('color-mix(in srgb, ' + color + ' 20%, rgb(28, 30, 35))'), true)
+
+    api.setWorkspaceOpacity(45)
+    assert.equal(storage.getItem(api.WORKSPACE_OPACITY_KEY), '45')
+    api.syncRelationLayout(list)
+    assert.equal(familyBg(), api.familyBgOf(color, 'rgb(28, 30, 35)', 45))
+    assert.equal(familyBg().endsWith('45%, transparent)'), true)
+    assert.equal(familyBorder().includes('transparent'), true)
+    assert.equal(api.workspaceColorOn(color, 30, 'rgb(28, 30, 35)', 45).endsWith('45%, transparent)'), true)
+    assert.equal(api.workspaceColorOn(color, 30, 'rgb(28, 30, 35)', 0), 'transparent')
+
+    api.setWorkspaceOpacity(0)
+    api.syncRelationLayout(list)
+    assert.equal(familyBg(), 'transparent')
+
+    api.setWorkspaceOpacity(100)
+    assert.equal(storage.getItem(api.WORKSPACE_OPACITY_KEY), null, 'reset deletes the stored override')
+    api.syncRelationLayout(list)
+    assert.equal(familyBg(), solidBg)
+  } finally {
+    delete globalThis.document
+  }
+})
+
+test('the appearance opacity slider stays in sync with the stored value and reset button', () => {
+  const { api } = load()
+  const panel = new FakeNode('')
+  const row = new FakeNode('')
+  row.setAttribute('data-dws-opacity-row', '1')
+  const input = new FakeNode('')
+  input.setAttribute('data-dws-opacity-input', '1')
+  const value = new FakeNode('')
+  value.setAttribute('data-dws-opacity-value', '1')
+  const reset = new FakeNode('')
+  reset.setAttribute('data-dws-opacity-reset', '1')
+  row.appendChild(input)
+  row.appendChild(value)
+  row.appendChild(reset)
+  panel.appendChild(row)
+
+  api.applyWorkspaceOpacityUI(panel)
+  assert.equal(input.value, '100')
+  assert.equal(value.textContent, '100%')
+  assert.equal(reset.disabled, true)
+  assert.equal(input.getAttribute('aria-valuetext'), '100%')
+
+  api.setWorkspaceOpacity(35)
+  api.applyWorkspaceOpacityUI(panel)
+  assert.equal(input.value, '35')
+  assert.equal(value.textContent, '35%')
+  assert.equal(input.getAttribute('aria-valuetext'), '35%')
+  assert.equal(input.style.getPropertyValue('--dws-opacity-fill'), '35%')
+  assert.equal(reset.disabled, false)
+
+  api.setWorkspaceOpacity(100)
+  api.applyWorkspaceOpacityUI(panel)
+  assert.equal(reset.disabled, true)
+  assert.equal(value.textContent, '100%')
+})
+
+test('new appearance strings exist in both Chinese and English catalogues', () => {
+  const { api } = load()
+  for (const key of ['appearance.title', 'opacity.label', 'opacity.hint', 'opacity.reset']) {
+    assert.equal(typeof api.en[key], 'string', key + ' en')
+    assert.equal(typeof api.zh[key], 'string', key + ' zh')
+    assert.equal(typeof api.extraStrings[key], 'string', key + ' extra')
+    assert.notEqual(api.zh[key], key)
+  }
+})
+
+function storageWithOpacity32() {
+  const storage = new MemoryStorage()
+  storage.setItem('dsh-workspace-decor.v1.workspace-opacity', '32')
+  return storage
+}

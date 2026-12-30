@@ -715,6 +715,19 @@ window.__ModuleLoader__.load({
       'color:var(--dsw-alias-label-secondary,inherit);font:inherit;font-size:11px;line-height:1;cursor:pointer;box-sizing:border-box;}',
       '.dws-followColorReset:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.1));}',
       '.dws-followColorReset:disabled{opacity:.4;cursor:default;}',
+      '.dws-opacityRow{display:flex;flex-direction:column;gap:4px;min-width:0;padding-bottom:7px;margin-bottom:2px;',
+      'border-bottom:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.18));}',
+      '.dws-opacityTop{display:flex;align-items:center;gap:6px;min-width:0;}',
+      '.dws-opacityLabel{flex:1 1 auto;min-width:0;font-size:12px;font-weight:600;line-height:1.4;overflow:hidden;text-overflow:ellipsis;',
+      'white-space:nowrap;color:var(--dsw-alias-label-primary,inherit);}',
+      '.dws-opacityValue{flex:0 0 auto;min-width:34px;text-align:right;font-size:11px;font-variant-numeric:tabular-nums;',
+      'color:var(--dsw-alias-label-secondary,inherit);}',
+      '.dws-opacityRange{width:100%;height:18px;margin:0;padding:0;cursor:pointer;accent-color:var(--dsw-alias-link,#4C8DFF);',
+      'background:linear-gradient(to right,var(--dsw-alias-link,#4C8DFF) 0,var(--dsw-alias-link,#4C8DFF) var(--dws-opacity-fill,100%),',
+      'var(--dsw-alias-border-l2,rgba(128,128,128,.3)) var(--dws-opacity-fill,100%),',
+      'var(--dsw-alias-border-l2,rgba(128,128,128,.3)) 100%);border-radius:999px;box-sizing:border-box;}',
+      '.dws-opacityRange:focus-visible{outline:2px solid var(--dsw-alias-link,#4C8DFF);outline-offset:2px;}',
+      '.dws-opacityHint{font-size:10px;line-height:1.45;color:var(--dsw-alias-label-secondary,inherit);opacity:.8;}',
       '.dws-followBody{display:flex;flex-direction:column;gap:7px;min-width:0;}',
       '.dws-followPanel[data-dws-follow-collapsed="1"] .dws-followBody{display:none;}',
       '.dws-followEmpty{font-size:12px;line-height:1.45;padding:2px 8px 4px;opacity:.6;}',
@@ -811,12 +824,23 @@ window.__ModuleLoader__.load({
       '[data-dws-rel-list="1"] [data-dws-relation-child="1"]{padding-left:calc(var(--dws-rel-depth,0) * 14px);box-sizing:border-box;}',
       /* collapsing a workspace in the sidebar also hides its logical sub-workspaces */
       '[data-dws-rel-list="1"] [data-dws-relation-hidden="1"]{display:none!important;}',
-      /* one main workspace plus its sub-workspaces share a single painted region */
-      '[data-dws-rel-list="1"] [data-dws-rel-family="1"]{background-color:var(--dws-family-bg,transparent)!important;',
-      'box-shadow:inset 3px 0 0 0 var(--dws-family-line,transparent);}',
-      '[data-dws-rel-list="1"] [data-dws-rel-family-continued="1"]{margin-top:0!important;}',
-      '[data-dws-rel-list="1"] [data-dws-rel-family-start="1"]{border-top-left-radius:12px;border-top-right-radius:12px;}',
-      '[data-dws-rel-list="1"] [data-dws-rel-family-end="1"]{border-bottom-left-radius:12px;border-bottom-right-radius:12px;}',
+      /* one parent workspace and all its sub-workspaces form a single card ---- */
+      '[data-dws-rel-list="1"] [data-dws-rel-family="1"]{margin-top:0!important;margin-bottom:0!important;border-radius:0;',
+      'background-color:var(--dws-family-bg,transparent)!important;transition:background .22s ease;',
+      'box-shadow:inset 4px 0 0 0 var(--dws-family-line,transparent),inset -1.5px 0 0 0 var(--dws-family-border,transparent);}',
+      '[data-dws-rel-list="1"] [data-dws-rel-family-start="1"]{border-top-left-radius:12px;border-top-right-radius:12px;',
+      'box-shadow:inset 4px 0 0 0 var(--dws-family-line,transparent),inset -1.5px 0 0 0 var(--dws-family-border,transparent),',
+      'inset 0 1.5px 0 0 var(--dws-family-border,transparent);}',
+      '[data-dws-rel-list="1"] [data-dws-rel-family-end="1"]{border-bottom-left-radius:12px;border-bottom-right-radius:12px;',
+      'box-shadow:inset 4px 0 0 0 var(--dws-family-line,transparent),inset -1.5px 0 0 0 var(--dws-family-border,transparent),',
+      'inset 0 -1.5px 0 0 var(--dws-family-border,transparent);}',
+      '[data-dws-rel-list="1"] [data-dws-rel-family-start="1"][data-dws-rel-family-end="1"]{',
+      'box-shadow:inset 4px 0 0 0 var(--dws-family-line,transparent),inset -1.5px 0 0 0 var(--dws-family-border,transparent),',
+      'inset 0 1.5px 0 0 var(--dws-family-border,transparent),inset 0 -1.5px 0 0 var(--dws-family-border,transparent);}',
+      '[data-dws-rel-list="1"] [data-dws-rel-family="1"]:hover{background-color:var(--dws-family-bg,transparent)!important;}',
+      '[data-dws-rel-list="1"] [data-dws-rel-family-root="1"]{padding-top:2px;padding-bottom:2px;box-sizing:border-box;}',
+      '[data-dws-rel-list="1"] [data-dws-rel-family-end="1"]{margin-bottom:6px!important;}',
+      '[data-dws-rel-list="1"] [data-dws-rel-family-start="1"]{margin-top:4px!important;}',
       /* drag targets: middle = become a child, top/bottom edge = sibling before/after */
       '[data-dws-rel-list="1"] [data-dws-drop="into"]{outline:2px solid var(--dws-family-line,currentColor);outline-offset:-2px;border-radius:10px;}',
       '[data-dws-rel-list="1"] [data-dws-drop="before"]{box-shadow:inset 0 3px 0 0 currentColor;}',
@@ -1201,6 +1225,46 @@ window.__ModuleLoader__.load({
       }
       return 'color-mix(in srgb, ' + color + ' ' + (active ? 42 : 30) + '%, #14161b)'
     }
+    /* Workspace surfaces are mixed onto an opaque sidebar-matched base first,
+     * so they no longer pile translucent layers on top of each other. The user
+     * can lower their opacity from the appearance palette when wanted. */
+    const WORKSPACE_OPACITY_KEY = STORAGE_KEY + '.workspace-opacity'
+    const DEFAULT_WORKSPACE_OPACITY = 100
+    let workspaceOpacityValue = null
+    function normalizeWorkspaceOpacity(value) {
+      if (value === null || value === undefined || value === '') return DEFAULT_WORKSPACE_OPACITY
+      const text = typeof value === 'number' ? '' : String(value).trim()
+      if (typeof value !== 'number' && text === '') return DEFAULT_WORKSPACE_OPACITY
+      const number = typeof value === 'number' ? value : Number(text)
+      if (!Number.isFinite(number)) return DEFAULT_WORKSPACE_OPACITY
+      return Math.max(0, Math.min(100, Math.round(number / 5) * 5))
+    }
+    function readWorkspaceOpacity() {
+      if (workspaceOpacityValue !== null) return workspaceOpacityValue
+      workspaceOpacityValue = DEFAULT_WORKSPACE_OPACITY
+      try {
+        const raw = window.localStorage.getItem(WORKSPACE_OPACITY_KEY)
+        if (raw !== null && raw !== '') workspaceOpacityValue = normalizeWorkspaceOpacity(raw)
+      } catch (error) { /* storage unavailable */ }
+      return workspaceOpacityValue
+    }
+    function writeWorkspaceOpacity() {
+      try {
+        if (workspaceOpacityValue === DEFAULT_WORKSPACE_OPACITY) window.localStorage.removeItem(WORKSPACE_OPACITY_KEY)
+        else window.localStorage.setItem(WORKSPACE_OPACITY_KEY, String(workspaceOpacityValue))
+      } catch (error) { /* storage unavailable */ }
+    }
+    function defaultWorkspaceSurface() {
+      return isDarkTheme() ? 'rgb(28, 30, 35)' : 'rgb(249, 250, 251)'
+    }
+    function workspaceColorOn(color, weight, surface, opacity) {
+      if (typeof color !== 'string' || !color.startsWith('#') || color.length !== 7) return 'transparent'
+      if (opacity <= 0) return 'transparent'
+      const base = surface || defaultWorkspaceSurface()
+      const solid = 'color-mix(in srgb, ' + color + ' ' + weight + '%, ' + base + ')'
+      if (opacity >= 100) return solid
+      return 'color-mix(in srgb, ' + solid + ' ' + opacity + '%, transparent)'
+    }
 
     let syncFrame = 0
     function scheduleSync() {
@@ -1344,29 +1408,31 @@ window.__ModuleLoader__.load({
       }
       return null
     }
-    function tintOf(color, active) {
-      if (typeof color !== 'string' || color.charAt(0) !== '#') return 'transparent'
+    function tintOf(color, active, surface = '', opacity = 100) {
       const weight = isDarkTheme() ? (active ? 30 : 18) : (active ? 24 : 14)
-      return 'color-mix(in srgb, ' + color + ' ' + weight + '%, transparent)'
+      return workspaceColorOn(color, weight, surface, opacity)
     }
     function lineOf(color, active) {
       if (typeof color !== 'string' || color.charAt(0) !== '#') return 'transparent'
       return 'color-mix(in srgb, ' + color + ' ' + (active ? 78 : 38) + '%, transparent)'
     }
-    /* One main workspace plus its sub-workspaces is painted as a single region:
-     * a faint wash of the main workspace's colour behind the whole family. */
-    function familyBgOf(color) {
-      if (typeof color !== 'string' || color.charAt(0) !== '#') return 'transparent'
-      const weight = isDarkTheme() ? 15 : 10
-      return 'color-mix(in srgb, ' + color + ' ' + weight + '%, transparent)'
+    /* One main workspace plus its sub-workspaces is painted as one solid card:
+     * a coloured surface, a soft accent stripe and a crisp outline. */
+    function familyBgOf(color, surface = '', opacity = 100) {
+      const weight = isDarkTheme() ? 20 : 14
+      return workspaceColorOn(color, weight, surface, opacity)
     }
-    function selectOf(color) {
-      if (typeof color !== 'string' || color.charAt(0) !== '#') return 'transparent'
-      return 'color-mix(in srgb, ' + color + ' ' + (isDarkTheme() ? 36 : 26) + '%, transparent)'
+    function familyLineOf(color, surface = '', opacity = 100) {
+      return workspaceColorOn(color, 74, surface, opacity)
     }
-    function activeBgOf(color) {
-      if (typeof color !== 'string' || color.charAt(0) !== '#') return 'transparent'
-      return 'color-mix(in srgb, ' + color + ' ' + (isDarkTheme() ? 46 : 34) + '%, transparent)'
+    function familyBorderOf(color, surface = '', opacity = 100) {
+      return workspaceColorOn(color, 42, surface, opacity)
+    }
+    function selectOf(color, surface = '', opacity = 100) {
+      return workspaceColorOn(color, isDarkTheme() ? 36 : 26, surface, opacity)
+    }
+    function activeBgOf(color, surface = '', opacity = 100) {
+      return workspaceColorOn(color, isDarkTheme() ? 46 : 34, surface, opacity)
     }
     let groupCount = 0
     function clearRelationProjection(section) {
@@ -1378,13 +1444,17 @@ window.__ModuleLoader__.load({
       dropAttr(section, 'data-dws-rel-family-start')
       dropAttr(section, 'data-dws-rel-family-end')
       dropAttr(section, 'data-dws-rel-family-continued')
+      dropAttr(section, 'data-dws-rel-family-root')
       if (section.style.getPropertyValue('--dws-rel-line') !== '') section.style.removeProperty('--dws-rel-line')
       if (section.style.getPropertyValue('--dws-rel-depth') !== '') section.style.removeProperty('--dws-rel-depth')
       if (section.style.getPropertyValue('--dws-family-bg') !== '') section.style.removeProperty('--dws-family-bg')
       if (section.style.getPropertyValue('--dws-family-line') !== '') section.style.removeProperty('--dws-family-line')
+      if (section.style.getPropertyValue('--dws-family-border') !== '') section.style.removeProperty('--dws-family-border')
       if (section.style.order !== '') section.style.order = ''
     }
     function syncRelationLayout(sections) {
+      const surface = workspaceSurfaceColor()
+      const opacity = readWorkspaceOpacity()
       const known = new Map()
       for (let index = 0; index < sections.length; index += 1) {
         const section = sections[index]
@@ -1494,9 +1564,10 @@ window.__ModuleLoader__.load({
         const value = String(ordinal)
         if (section.style.order !== value) section.style.order = value
       }
-      /* A main workspace with visible sub-workspaces becomes a family region:
-       * every member shares the root's colour wash and left accent, glued
-       * together without gaps. A root without visible members stays plain. */
+      /* A parent workspace becomes one card with its sub-workspaces: every
+       * visible member shares the root's solid colour, card outline and accent
+       * stripe, glued together without gaps. A parent whose children are all
+       * collapsed still keeps its own card so the parent never loses its shape. */
       const familyRootOf = node => {
         const seen = new Set()
         let cursor = node
@@ -1516,19 +1587,26 @@ window.__ModuleLoader__.load({
         groups.get(rootId).push(entry.node.id)
       }
       for (const [rootId, ids] of groups) {
-        if (ids.length < 2) continue
+        const rootNode = forest.map.get(rootId)
+        const hasChildren = rootNode !== undefined && Array.isArray(rootNode.children) && rootNode.children.length > 0
+        if (ids.length < 2 && !hasChildren) continue
         const color = effectiveEntry(rootId).color
-        const bg = familyBgOf(color)
-        const line = lineOf(color, true)
+        const bg = familyBgOf(color, surface, opacity)
+        const line = familyLineOf(color, surface, opacity)
+        const border = familyBorderOf(color, surface, opacity)
         for (let index = 0; index < ids.length; index += 1) {
           const section = known.get(ids[index])
           if (section === undefined) continue
           setAttr(section, 'data-dws-rel-family', '1')
-          if (index === 0) setAttr(section, 'data-dws-rel-family-start', '1')
+          if (index === 0) {
+            setAttr(section, 'data-dws-rel-family-start', '1')
+            setAttr(section, 'data-dws-rel-family-root', '1')
+          }
           if (index > 0) setAttr(section, 'data-dws-rel-family-continued', '1')
           if (index === ids.length - 1) setAttr(section, 'data-dws-rel-family-end', '1')
           if (section.style.getPropertyValue('--dws-family-bg') !== bg) section.style.setProperty('--dws-family-bg', bg)
           if (section.style.getPropertyValue('--dws-family-line') !== line) section.style.setProperty('--dws-family-line', line)
+          if (section.style.getPropertyValue('--dws-family-border') !== border) section.style.setProperty('--dws-family-border', border)
         }
       }
       const pivot = sections.length > 0 ? sections[0] : null
@@ -1605,6 +1683,8 @@ window.__ModuleLoader__.load({
     function syncGroups() {
       const sections = groupSections()
       groupCount = sections.length
+      const surface = workspaceSurfaceColor()
+      const opacity = readWorkspaceOpacity()
       for (const section of sections) {
         const head = groupHead(section)
         if (head === null) {
@@ -1618,10 +1698,10 @@ window.__ModuleLoader__.load({
         }
         const entry = effectiveEntry(head.workspaceId)
         const active = isActiveFolder(folderSpan(head.row))
-        const tint = tintOf(entry.color, active)
-        const line = lineOf(entry.color, active)
-        const select = selectOf(entry.color)
-        const activeBg = activeBgOf(entry.color)
+        const tint = tintOf(entry.color, active, surface, opacity)
+        const line = workspaceColorOn(entry.color, active ? 78 : 38, surface, opacity)
+        const select = selectOf(entry.color, surface, opacity)
+        const activeBg = activeBgOf(entry.color, surface, opacity)
         setAttr(section, 'data-dws-group', '1')
         setAttr(section, 'data-dws-group-active', active ? '1' : '0')
         if (section.style.getPropertyValue('--dws-group-tint') !== tint) section.style.setProperty('--dws-group-tint', tint)
@@ -1744,6 +1824,37 @@ window.__ModuleLoader__.load({
         const reset = row.querySelector('[data-dws-follow-color-reset]')
         if (reset !== null) reset.disabled = overrides[kind] === undefined
       }
+      applyWorkspaceOpacityUI(panel)
+    }
+    function applyWorkspaceOpacityUI(panel) {
+      if (panel === null || panel === undefined) return
+      const opacity = readWorkspaceOpacity()
+      const activeElement = typeof document !== 'undefined' ? document.activeElement : null
+      for (const row of panel.querySelectorAll('[data-dws-opacity-row]')) {
+        const input = row.querySelector('[data-dws-opacity-input]')
+        if (input !== null) {
+          if (activeElement !== input) input.value = String(opacity)
+          input.setAttribute('aria-valuetext', String(opacity) + '%')
+          input.style.setProperty('--dws-opacity-fill', String(opacity) + '%')
+        }
+        const value = row.querySelector('[data-dws-opacity-value]')
+        if (value !== null) value.textContent = String(opacity) + '%'
+        const reset = row.querySelector('[data-dws-opacity-reset]')
+        if (reset !== null) reset.disabled = opacity === DEFAULT_WORKSPACE_OPACITY
+      }
+    }
+    function refreshWorkspaceOpacityUI() {
+      if (typeof document === 'undefined') return
+      if (typeof document.querySelector !== 'function') return
+      applyWorkspaceOpacityUI(document.querySelector('[' + FOLLOW_PANEL_ATTR + ']'))
+    }
+    function setWorkspaceOpacity(value) {
+      const next = normalizeWorkspaceOpacity(value)
+      const previous = readWorkspaceOpacity()
+      workspaceOpacityValue = next
+      if (next !== previous) writeWorkspaceOpacity()
+      refreshWorkspaceOpacityUI()
+      if (next !== previous) scheduleSync()
     }
     function refreshFollowColors() {
       applyFollowColors(document.querySelector('[' + FOLLOW_PANEL_ATTR + ']'))
@@ -1910,7 +2021,13 @@ window.__ModuleLoader__.load({
       const layers = []
       let node = anchor
       while (node !== null && node !== undefined && node !== document.documentElement) {
-        const parsed = cssColorChannels(window.getComputedStyle(node).backgroundColor)
+        let background = ''
+        try {
+          background = typeof window.getComputedStyle === 'function'
+            ? window.getComputedStyle(node).backgroundColor
+            : ''
+        } catch (error) { /* detached node */ }
+        const parsed = cssColorChannels(background)
         if (parsed !== null && parsed[3] > 0.005) layers.push(parsed)
         node = node.parentElement
       }
@@ -1921,6 +2038,12 @@ window.__ModuleLoader__.load({
         out = [0, 1, 2].map(k => Math.round(layer[k] * alpha + out[k] * (1 - alpha)))
       }
       return 'rgb(' + out.join(', ') + ')'
+    }
+    function workspaceSurfaceColor() {
+      if (typeof document === 'undefined') return defaultWorkspaceSurface()
+      if (typeof document.querySelector !== 'function') return defaultWorkspaceSurface()
+      const anchor = followAnchor()
+      return followSurfaceColor(anchor !== null && anchor !== undefined ? anchor : document.body)
     }
     /* Fireworks inside every unread followed item. One shared timer drives all
      * connected canvases; a canvas whose item leaves the DOM is no longer drawn
@@ -2224,8 +2347,8 @@ window.__ModuleLoader__.load({
       colorsBtn.className = 'dws-followColorsBtn'
       colorsBtn.setAttribute('data-dws-follow-palette', '1')
       colorsBtn.setAttribute('aria-expanded', paletteOpen ? 'true' : 'false')
-      colorsBtn.setAttribute('aria-label', translate('followColors'))
-      colorsBtn.setAttribute('title', translate('followColors'))
+      colorsBtn.setAttribute('aria-label', translate('appearance.title'))
+      colorsBtn.setAttribute('title', translate('appearance.title'))
       colorsBtn.textContent = '🎨'
       headRow.appendChild(colorsBtn)
       panel.appendChild(headRow)
@@ -2234,7 +2357,50 @@ window.__ModuleLoader__.load({
         palette.className = 'dws-followPalette'
         palette.setAttribute('data-dws-follow-palette-panel', '1')
         palette.setAttribute('role', 'group')
-        palette.setAttribute('aria-label', translate('followColors'))
+        palette.setAttribute('aria-label', translate('appearance.title'))
+        const opacity = readWorkspaceOpacity()
+        const opacityRow = document.createElement('div')
+        opacityRow.className = 'dws-opacityRow'
+        opacityRow.setAttribute('data-dws-opacity-row', '1')
+        const opacityTop = document.createElement('div')
+        opacityTop.className = 'dws-opacityTop'
+        const opacityLabel = document.createElement('span')
+        opacityLabel.className = 'dws-opacityLabel'
+        opacityLabel.textContent = translate('opacity.label')
+        opacityTop.appendChild(opacityLabel)
+        const opacityValue = document.createElement('span')
+        opacityValue.className = 'dws-opacityValue'
+        opacityValue.setAttribute('data-dws-opacity-value', '1')
+        opacityValue.textContent = String(opacity) + '%'
+        opacityTop.appendChild(opacityValue)
+        const opacityReset = document.createElement('button')
+        opacityReset.type = 'button'
+        opacityReset.className = 'dws-followColorReset'
+        opacityReset.setAttribute('data-dws-opacity-reset', '1')
+        opacityReset.setAttribute('aria-label', translate('opacity.reset'))
+        opacityReset.setAttribute('title', translate('opacity.reset'))
+        opacityReset.textContent = translate('reset')
+        opacityReset.disabled = opacity === DEFAULT_WORKSPACE_OPACITY
+        opacityTop.appendChild(opacityReset)
+        opacityRow.appendChild(opacityTop)
+        const opacityInput = document.createElement('input')
+        opacityInput.type = 'range'
+        opacityInput.min = '0'
+        opacityInput.max = '100'
+        opacityInput.step = '5'
+        opacityInput.value = String(opacity)
+        opacityInput.className = 'dws-opacityRange'
+        opacityInput.setAttribute('data-dws-opacity-input', '1')
+        opacityInput.setAttribute('aria-label', translate('opacity.label'))
+        opacityInput.setAttribute('aria-valuetext', String(opacity) + '%')
+        opacityInput.setAttribute('title', translate('opacity.hint'))
+        opacityInput.style.setProperty('--dws-opacity-fill', String(opacity) + '%')
+        opacityRow.appendChild(opacityInput)
+        const opacityHint = document.createElement('span')
+        opacityHint.className = 'dws-opacityHint'
+        opacityHint.textContent = translate('opacity.hint')
+        opacityRow.appendChild(opacityHint)
+        palette.appendChild(opacityRow)
         for (const kind of FOLLOW_GROUPS) {
           const current = followColorOf(kind)
           const row = document.createElement('div')
@@ -3889,6 +4055,7 @@ window.__ModuleLoader__.load({
       for (const panel of document.querySelectorAll('[data-dws-follow-panel]')) panel.remove()
       followedSet = null
       followCollapsedValue = null
+      workspaceOpacityValue = null
       followColorOverrides = null
       followPaletteOpen = false
     }
@@ -3935,6 +4102,10 @@ window.__ModuleLoader__.load({
       followColors: 'Group colours',
       followCustomColor: 'Custom colour',
       followResetColor: 'Reset to default',
+      'appearance.title': 'Appearance',
+      'opacity.label': 'Workspace opacity',
+      'opacity.hint': 'Default is fully opaque; lower it to let the sidebar background show through.',
+      'opacity.reset': 'Reset opacity to 100%',
       tools: 'Utilities',
       autoColor: 'Auto color this project',
       autoColorAll: 'Auto color all projects',
@@ -4079,6 +4250,10 @@ window.__ModuleLoader__.load({
       followColors: '分组颜色',
       followCustomColor: '自定义颜色',
       followResetColor: '恢复默认',
+      'appearance.title': '外观设置',
+      'opacity.label': '工作区不透明度',
+      'opacity.hint': '默认完全不透明；调低可透出侧栏背景，调到 0 完全透明。',
+      'opacity.reset': '恢复默认透明度（100%）',
       tools: '快捷工具',
       autoColor: '自动调整当前配色',
       autoColorAll: '一键设置全部配色',
@@ -4300,6 +4475,10 @@ window.__ModuleLoader__.load({
       followColors: en.followColors,
       followCustomColor: en.followCustomColor,
       followResetColor: en.followResetColor,
+      'appearance.title': en['appearance.title'],
+      'opacity.label': en['opacity.label'],
+      'opacity.hint': en['opacity.hint'],
+      'opacity.reset': en['opacity.reset'],
     }
     /* Keep the existing non-Chinese catalogues readable by falling back to the
      * English relation dialog strings; en and zh above carry their own translations. */
@@ -4368,6 +4547,13 @@ window.__ModuleLoader__.load({
               event.preventDefault()
               event.stopPropagation()
               resetFollowColor(followReset.getAttribute('data-dws-follow-color-reset'))
+              return
+            }
+            const opacityReset = event.target.closest('[data-dws-opacity-reset]')
+            if (opacityReset !== null) {
+              event.preventDefault()
+              event.stopPropagation()
+              setWorkspaceOpacity(DEFAULT_WORKSPACE_OPACITY)
               return
             }
             const followToggle = event.target.closest('[data-dws-follow-toggle]')
@@ -4493,9 +4679,14 @@ window.__ModuleLoader__.load({
         const onFollowColorInput = (event) => {
           const target = event.target
           if (target === null || target === undefined || typeof target.matches !== 'function') return
-          if (!target.matches('[data-dws-follow-color-input]')) return
           if (target.closest('[' + FOLLOW_PANEL_ATTR + ']') === null) return
-          setFollowColor(target.getAttribute('data-dws-follow-color-input'), target.value)
+          if (target.matches('[data-dws-opacity-input]')) {
+            setWorkspaceOpacity(target.value)
+            return
+          }
+          if (target.matches('[data-dws-follow-color-input]')) {
+            setFollowColor(target.getAttribute('data-dws-follow-color-input'), target.value)
+          }
         }
         document.addEventListener('input', onFollowColorInput, true)
         document.addEventListener('change', onFollowColorInput, true)

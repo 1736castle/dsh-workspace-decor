@@ -16,7 +16,7 @@ const injected = source.replace(
         getDialog: () => dialog, readWorkspaceOpacity, WORKSPACE_OPACITY_KEY,
         setTestRuntime: value => { runtime = value },
         setTestTranslator: value => { translate = value },
-        en, zh, extraStrings, RELATION_KEY, STORAGE_KEY,
+        en, zh, extraStrings, RELATION_KEY, STORAGE_KEY, CSS,
       },
       inject: [`,
 )
@@ -305,6 +305,16 @@ test('workspace settings use progressive disclosure with nested sub-dialogs and 
     assert.equal(elements(tree, node => typeof node.props.className === 'string' && node.props.className.includes('dws-dot')).length, 0)
     assert.ok(byAttr(tree, 'data-dws-manage-children', '1') !== null, 'sub-workspace entry stays visible at the bottom')
     assert.ok(textOf(byAttr(tree, 'data-dws-manage-children', '1')).includes(ui.api.zh['sub.manage']))
+    const entryActions = elements(tree, node => node.props['data-dws-entry-action'] !== undefined)
+    assert.equal(entryActions.length, 4, 'every settings entry uses a labelled action tag instead of a chevron')
+    assert.equal(textOf(byAttr(tree, 'data-dws-entry-action', 'icon-color')), ui.api.zh['appearance.edit'])
+    assert.equal(textOf(byAttr(tree, 'data-dws-entry-action', 'tools')), ui.api.zh['appearance.open'])
+    assert.equal(textOf(byAttr(tree, 'data-dws-entry-action', 'children')), ui.api.zh['appearance.manage'])
+    assert.equal(elements(tree, node => typeof node.props.className === 'string' && node.props.className.includes('dws-entryArrow')).length, 0)
+    assert.equal(textOf(tree).includes('›'), false, 'no right-arrow glyph remains in the settings root')
+    const cssText = String(ui.api.CSS)
+    assert.ok(cssText.includes('.dws-stacked .dws-layerTop .dws-card{width:min(360px,calc(100vw - 56px));max-height:min(440px,calc(100vh - 130px));}'), 'child dialog is narrower and shorter than the parent card')
+    assert.ok(cssText.includes('.dws-card[data-dws-dialog="appearance"]{width:min(420px,calc(100vw - 32px));min-height:min(500px,calc(100vh - 80px));}'), 'settings root keeps a larger frame')
 
     // Clicking an entry opens a child dialog instead of expanding a dropdown.
     click(byAttr(tree, 'data-dws-open-sub', 'icon-color'))
@@ -330,9 +340,13 @@ test('workspace settings use progressive disclosure with nested sub-dialogs and 
     assert.equal(byAttr(tree, 'data-dws-color-grid', 'text'), null)
     assert.equal(byAttr(tree, 'data-dws-subpanel', 'icon-color') !== null, true)
 
-    // Back returns to the settings dialog, and another section opens its own child dialog.
-    click(byAttr(tree, 'data-dws-sub-back', '1'))
+    // Saving a child dialog returns to the previous settings page instead of closing everything.
+    const saveButton = byAttr(tree, 'data-dws-save', '1')
+    assert.ok(saveButton !== null)
+    assert.equal(textOf(saveButton), ui.api.zh['sub.save'])
+    click(saveButton)
     assert.equal(ui.api.getDialog().mode, undefined)
+    assert.equal(ui.api.getDialog().workspaceId, 'src')
     tree = ui.renderDialog(payload)
     click(byAttr(tree, 'data-dws-open-sub', 'text'))
     opened = ui.api.getDialog()

@@ -6,7 +6,7 @@
 
 ## 设置与外观
 
-- 右键工作区行有 **工作区设置** 和带独立加号图标的 **新建子工作区** 两个入口，不再提供“移动到其他工作区”。“工作区设置”首屏只显示 **不透明度滑条**（`data-dws-opacity-input`，0%～100%，步进 5，`data-dws-opacity-reset` 只恢复 100%）和四行入口：`[data-dws-open-sub="icon-color"]`、`[data-dws-open-sub="text"]`、`[data-dws-open-sub="tools"]`、`[data-dws-manage-children]`。点击入口不展开下拉，而是打开 `mode: 'appearance-section'` 的子弹窗；`Overlay` 用 `originDialog` 链把所有上层卡片垫在下面，顶层卡片带 `.dws-layerTop`。子弹窗本体为 `[data-dws-subpanel="icon-color|text|tools"]`，包含图标盘、30 色盘、继承开关或批量工具，`[data-dws-sub-back]` 返回设置页。底部「恢复默认」同时重置图标/颜色/文字色/继承与不透明度。所有文案在 `en`、`zh` 中成对提供。
+- 右键工作区行有 **工作区设置** 和带独立加号图标的 **新建子工作区** 两个入口，不再提供“移动到其他工作区”。“工作区设置”首屏只显示 **不透明度滑条**（`data-dws-opacity-input`，0%～100%，步进 5，`data-dws-opacity-reset` 只恢复 100%）和四行入口：`[data-dws-open-sub="icon-color"]`、`[data-dws-open-sub="text"]`、`[data-dws-open-sub="tools"]`、`[data-dws-manage-children]`。每个入口右侧是带 `data-dws-entry-action` 的文字小标签（编辑 / 打开 / 管理），不用右箭头。点击入口不展开下拉，而是打开 `mode: 'appearance-section'` 的子弹窗；`Overlay` 用 `originDialog` 链把所有上层卡片垫在下面，顶层卡片带 `.dws-layerTop`。根卡片 `[data-dws-dialog="appearance"]` 宽 420、最小高 500，顶层子弹窗宽 360、最大高 440，两者都小于父卡片。子弹窗本体为 `[data-dws-subpanel="icon-color|text|tools"]`，包含图标盘、30 色盘、继承开关或批量工具；顶部返回、底部「返回」和底部「保存」（`[data-dws-save]`）都会回到上一页设置首屏，不关闭整个设置。底部「恢复默认」同时重置图标/颜色/文字色/继承与不透明度。所有文案在 `en`、`zh` 中成对提供。
 - 颜色预设有 30 种，并支持自定义取色器和十六进制输入。每个工作区的颜色由 ID 自动派生；增加、删除或移动工作区不会让其他项目换色。
 - 项目行、该项目下的会话区块、新建会话的工作区选择器、输入框项目切换器和会话标签共用同一个颜色；带 `data-dws-*` 的标记与 CSS 自定义属性只作用于界面节点。
 - 关注会话面板、分组配色、折叠状态和烟花效果属于同一客户端模块，数据仍保存在本机浏览器。

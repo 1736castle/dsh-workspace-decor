@@ -11,6 +11,8 @@ const injected = source.replace(
         relationErrorText, readRelationParents, effectiveEntry, parentWorkspaceIdOf, childNameKey,
         moveWorkspaceRelation, persistRelationParents, syncRelationLayout, RelationCard,
         relationDragPlan, persistRelationDrag, persistRelationOrders, readRelationOrders,
+        readRelationCollapsed, toggleRelationCollapsed,
+        getRelationCollapsed: () => relationCollapsed, RELATION_COLLAPSE_KEY,
         getRelationOrders: () => relationOrders, RELATION_ORDER_KEY,
         getRelationParents: () => relationParents,
         setTestRuntime: value => { runtime = value },
@@ -503,6 +505,7 @@ class FakeNode {
     this.children = []
     this.parentElement = null
     this.kids = new Set()
+    this.textContent = ''
   }
   getAttribute(name) { return this.attrs.has(name) ? this.attrs.get(name) : null }
   setAttribute(name, value) { this.attrs.set(name, String(value)) }
@@ -512,6 +515,8 @@ class FakeNode {
     if (selector === '[data-row-key]') return this.attrs.has('data-row-key')
     const match = /^div\[class\*="([^"]+)"\]$/.exec(selector)
     if (match !== null) return this.className.includes(match[1])
+    const attr = /^\[([a-zA-Z0-9-]+)\]$/.exec(selector)
+    if (attr !== null) return this.attrs.has(attr[1])
     return false
   }
   querySelector(selector) {
@@ -524,6 +529,23 @@ class FakeNode {
   }
   contains(node) { return node === this || this.kids.has(node) }
   appendChild(child) { child.parentElement = this; this.children.push(child); this.kids.add(child); return child }
+  querySelectorAll(selector) {
+    const found = []
+    const walk = node => {
+      for (const kid of node.children) {
+        if (kid.matches(selector)) found.push(kid)
+        walk(kid)
+      }
+    }
+    walk(this)
+    return found
+  }
+  remove() {
+    if (this.parentElement === null) return
+    this.parentElement.children = this.parentElement.children.filter(kid => kid !== this)
+    this.parentElement.kids.delete(this)
+    this.parentElement = null
+  }
 }
 
 function uuid(n) {
@@ -535,11 +557,12 @@ function makeLayout() {
   const document = {
     body: new FakeNode('body'),
     documentElement: new FakeNode('html'),
-    querySelectorAll() { return [] },
+    querySelectorAll(selector) { return this.body.querySelectorAll(selector) },
+    createElement() { return new FakeNode('') },
   }
   const wrapper = new FakeNode('listWrapper')
   document.body.appendChild(wrapper)
-  const idsByKey = { A: uuid(1), B: uuid(2), C: uuid(3), D: uuid(4), E: uuid(5), F: uuid(6), G: uuid(7) }
+  const idsByKey = { A: uuid(1), B: uuid(2), C: uuid(3), D: uuid(4), E: uuid(5), F: uuid(6), G: uuid(7), H: uuid(8) }
   const rows = new Map()
   const sections = new Map()
   const setExpanded = (key, value) => { rows.get(key).setAttribute('aria-expanded', value ? 'true' : 'false') }
@@ -620,11 +643,12 @@ test('a collapsed main workspace hides its logical sub-workspaces and restores t
   }
 })
 
-test('a leaf workspace that only owns logical children is not treated as collapsed', () => {
+test('a leaf workspace with logical children gets an explicit caret and remembers collapsed state', () => {
   const layout = makeLayout()
   globalThis.document = layout.document
   try {
-    const { api } = load()
+    const { api, storage } = load()
+    api.setTestTranslator(key => api.zh[key] ?? api.en[key] ?? key)
     const items = [
       item(layout.idsByKey.F, 'Leaf main', 'C:\\\\leafmain'),
       item(layout.idsByKey.G, 'Leaf sub', 'C:\\\\leafsub'),
@@ -637,18 +661,95 @@ test('a leaf workspace that only owns logical children is not treated as collaps
     const attr = (key, name) => layout.sections.get(key).getAttribute(name)
 
     api.syncRelationLayout(list)
-    assert.equal(layout.rows.get('F').getAttribute('aria-expanded'), 'false')
+    assert.equal(layout.rows.get('F').getAttribute('aria-expanded'), 'false', 'the host leaf folder icon stays as DSH paints it')
     assert.equal(attr('G', 'data-dws-relation-hidden'), null, 'logical child stays visible under its leaf parent')
     assert.equal(attr('F', 'data-dws-rel-family'), '1', 'leaf main and its sub-workspace still share one region')
     assert.equal(attr('G', 'data-dws-rel-family'), '1')
+    const toggleF = layout.rows.get('F').querySelector('[data-dws-ws-toggle]')
+    assert.ok(toggleF !== null, 'the leaf parent gets a plugin-owned caret')
+    assert.equal(toggleF.getAttribute('aria-expanded'), 'true')
+    assert.equal(toggleF.getAttribute('aria-label'), '收起子工作区')
+    assert.equal(toggleF.getAttribute('title'), '收起子工作区')
+    assert.equal(toggleF.textContent, '▾')
+    assert.equal(layout.rows.get('G').querySelector('[data-dws-ws-toggle]'), null, 'a workspace without children has no caret')
 
-    // Clicking a leaf flips its folder icon but never means "fold away children".
-    layout.setExpanded('F', true)
+    api.toggleRelationCollapsed(layout.idsByKey.F)
     api.syncRelationLayout(list)
+    assert.equal(attr('G', 'data-dws-relation-hidden'), '1', 'collapsing the leaf parent hides its logical child')
+    assert.equal(attr('F', 'data-dws-relation-hidden'), null)
+    assert.equal(attr('F', 'data-dws-rel-family'), null, 'a collapsed family leaves no region styling behind')
+    assert.equal(toggleF.getAttribute('aria-expanded'), 'false')
+    assert.equal(toggleF.getAttribute('aria-label'), '展开子工作区')
+    assert.equal(toggleF.textContent, '▸')
+    assert.deepEqual(JSON.parse(storage.getItem('dsh-workspace-decor.relation-collapsed.v1')), { version: 1, collapsed: [layout.idsByKey.F] })
+
+    // A fresh plugin instance on the same browser storage restores the collapsed caret state.
+    const reloaded = load(storage)
+    reloaded.api.setTestTranslator(key => reloaded.api.zh[key] ?? reloaded.api.en[key] ?? key)
+    reloaded.api.setTestRuntime({ ctx: { get(name) { return name === 'workspaces' ? { list: { getSnapshot: () => ({ items }) } } : undefined } } })
+    reloaded.api.syncRelationLayout(list)
+    assert.equal(reloaded.api.getRelationCollapsed().has(layout.idsByKey.F), true)
+    assert.equal(attr('G', 'data-dws-relation-hidden'), '1')
+    assert.equal(toggleF.getAttribute('aria-expanded'), 'false')
+
+    reloaded.api.toggleRelationCollapsed(layout.idsByKey.F)
+    reloaded.api.syncRelationLayout(list)
+    assert.equal(attr('G', 'data-dws-relation-hidden'), null)
+    assert.equal(attr('F', 'data-dws-rel-family'), '1')
+    assert.equal(attr('G', 'data-dws-rel-family'), '1')
+    assert.equal(toggleF.getAttribute('aria-expanded'), 'true')
+    assert.equal(toggleF.getAttribute('aria-label'), '收起子工作区')
+    assert.equal(toggleF.textContent, '▾')
+    assert.deepEqual(JSON.parse(storage.getItem('dsh-workspace-decor.relation-collapsed.v1')), { version: 1, collapsed: [] })
+
+    // The host leaf folder icon still does not control the plugin's logical children.
+    layout.setExpanded('F', true)
+    reloaded.api.syncRelationLayout(list)
     assert.equal(attr('G', 'data-dws-relation-hidden'), null)
     layout.setExpanded('F', false)
+    reloaded.api.syncRelationLayout(list)
+    assert.equal(attr('G', 'data-dws-relation-hidden'), null)
+  } finally {
+    delete globalThis.document
+  }
+})
+
+test('nested leaf carets collapse only their own branch', () => {
+  const layout = makeLayout()
+  globalThis.document = layout.document
+  try {
+    const { api } = load()
+    const items = [
+      item(layout.idsByKey.F, 'Leaf root', 'C:\\\\leafroot'),
+      item(layout.idsByKey.G, 'Leaf middle', 'C:\\\\leafmiddle'),
+      item(layout.idsByKey.H, 'Leaf bottom', 'C:\\\\leafbottom'),
+    ]
+    api.setTestRuntime({ ctx: { get(name) { return name === 'workspaces' ? { list: { getSnapshot: () => ({ items }) } } : undefined } } })
+    api.persistRelationDrag(
+      { [layout.idsByKey.G]: layout.idsByKey.F, [layout.idsByKey.H]: layout.idsByKey.G },
+      { [layout.idsByKey.F]: [layout.idsByKey.G], [layout.idsByKey.G]: [layout.idsByKey.H] },
+    )
+    for (const key of ['F', 'G', 'H']) layout.add(key, false)
+    const list = ['F', 'G', 'H'].map(key => layout.sections.get(key))
+    const attr = (key, name) => layout.sections.get(key).getAttribute(name)
+
+    api.syncRelationLayout(list)
+    for (const key of ['F', 'G']) assert.ok(layout.rows.get(key).querySelector('[data-dws-ws-toggle]') !== null)
+    assert.equal(layout.rows.get('H').querySelector('[data-dws-ws-toggle]'), null)
+
+    api.toggleRelationCollapsed(layout.idsByKey.G)
     api.syncRelationLayout(list)
     assert.equal(attr('G', 'data-dws-relation-hidden'), null)
+    assert.equal(attr('H', 'data-dws-relation-hidden'), '1')
+    assert.equal(attr('F', 'data-dws-relation-hidden'), null)
+    assert.equal(attr('F', 'data-dws-rel-family-continued'), null)
+    assert.equal(attr('G', 'data-dws-rel-family-end'), '1')
+
+    api.toggleRelationCollapsed(layout.idsByKey.F)
+    api.syncRelationLayout(list)
+    assert.equal(attr('G', 'data-dws-relation-hidden'), '1')
+    assert.equal(attr('H', 'data-dws-relation-hidden'), '1')
+    assert.equal(attr('F', 'data-dws-relation-hidden'), null)
   } finally {
     delete globalThis.document
   }

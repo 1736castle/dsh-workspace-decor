@@ -21,10 +21,11 @@ DSH 侧栏里每个工作区是一个项目块：项目行和它下面的会话�
 
 ### 本次新增：折叠联动、拖拽关系与同区域样式
 
-- **折叠联动**：在侧栏收起一个主工作区时，挂在它下面的逻辑子工作区会一起隐藏；重新展开后子工作区和更下一层都会回来。子工作区自己也能单独收起。只有本来就有原生子工作区的主工作区才算可收起；叶子工作区默认的关闭文件夹图标不会把逻辑子工作区藏起来。
+- **折叠联动**：在侧栏收起一个主工作区时，挂在它下面的逻辑子工作区会一起隐藏；重新展开后子工作区和更下一层都会回来。子工作区自己也能单独收起。有原生子工作区的主工作区跟随 DSH 原生折叠状态；叶子工作区如果挂了逻辑子工作区，插件会在它标题前加一个自己的 ▾/▸ 小箭头，默认展开，点一下收起全部后代，再点展开，箭头状态会记在本机。
 - **拖拽调整关系**：把工作区行拖到另一个工作区行上，按落点位置分三种：上 1/4 或下 1/4 = 成为同级、放在目标上方或下方；中间一半 = 成为目标的子工作区（追加到现有子工作区后面）。跨原生父级也可以拖，不能拖到自身或自己的后代上。拖拽只改逻辑关系与兄弟顺序，依旧不动真实文件夹。
 - **同区域视觉**：一个主工作区下面只要挂着至少一个可见的子工作区，这一整家子就用同一片淡底色和左侧色条连成一个圆角区域，成员之间没有间隙，明显区别于旁边单独的主工作区。全部收起或只剩主工作区时恢复普通样式。
-- **新增本地存储**：兄弟顺序单独存于 `dsh-workspace-decor.relation-order.v1`，原有关系表格式不变。
+- **当前工作区更醒目**：正在使用的工作区行使用更浓的同色底、更亮的左侧粗色条和光晕、2px 外圈、2px 图标环以及加粗标题；它所在的整个项目区块也加深底色和边框。颜色仍由项目自身配色派生，不遮住文字。
+- **新增本地存储**：兄弟顺序单独存于 `dsh-workspace-decor.relation-order.v1`，折叠状态单独存于 `dsh-workspace-decor.relation-collapsed.v1`，原有关系表格式不变。
 
 ### 功能
 
@@ -46,7 +47,7 @@ DSH 侧栏里每个工作区是一个项目块：项目行和它下面的会话�
 - `npm run check:client-id`：检查 `package.json` 的 `name`、`cordis.patch.yml` 的 `insert.name` 与 `client.js` 注册 id 三者一致。
 - `npm run check:compat`：检查打包清单、客户端服务注入声明、关系表实现和宿主端无文件/路径移动能力。
 - `npm test`：运行注册 id 检查、兼容检查和完整自动测试；需要 Node.js 22 或更高版本。
-- 测试覆盖：关系表解析、父子环与自指拒绝、失效父级和孤儿清理、原子写入失败与回滚、重启持久化、默认工作区本地化、关系对话框交互、拖拽成子级/同级与排序持久化、折叠隐藏子级、叶子逻辑父不误折叠、同区域标记，以及配色/现有功能不回归。
+- 测试覆盖：关系表解析、父子环与自指拒绝、失效父级和孤儿清理、原子写入失败与回滚、重启持久化、默认工作区本地化、关系对话框交互、拖拽成子级/同级与排序持久化、原生折叠隐藏子级、叶子逻辑父的显式折叠按钮与折叠状态重载保留、嵌套分支单独收起、同区域标记，以及配色/现有功能不回归。
 
 ### 存储与兼容
 
@@ -54,6 +55,7 @@ DSH 侧栏里每个工作区是一个项目块：项目行和它下面的会话�
 - 关注会话配色：`dsh-workspace-decor.v1.follow.colors`。
 - 逻辑工作区关系：`dsh-workspace-decor.relations.v1`，内容为带版本号的 `childId → parentId` 表；只存于本机浏览器。
 - 兄弟顺序：`dsh-workspace-decor.relation-order.v1`，内容为 `{"version":1,"orders":{"<父工作区id或空串根级>":["子id", ...]}}`；只存于本机浏览器。
+- 叶子父级折叠状态：`dsh-workspace-decor.relation-collapsed.v1`，内容为 `{"version":1,"collapsed":["<收起的工作区id>", ...]}`；只存于本机浏览器。
 - 诊断：`dsh-workspace-decor.v1.diagnostics` 记录着色项目数、标签挂载和当前关系数量等。关系表写入失败时，对话框显示具体错误，原关系保持不变。
 - 卸载插件不会删除或移动任何工作区文件夹，也不会修改 DSH 的工作区路径记录。
 
@@ -84,10 +86,11 @@ Every workspace in the DSH sidebar is a project block: a project row plus its se
 
 ### Added: collapse sync, drag relations and region styling
 
-- **Collapse follows the logical tree** — collapsing a main workspace in the sidebar hides its logical sub-workspaces too; expanding it brings them (and deeper levels) back. A sub-workspace can also be collapsed on its own. Only workspaces that natively own sub-workspaces are treated as collapsible; a leaf workspace's default closed-folder icon never hides its logical children.
+- **Collapse follows the logical tree** — collapsing a main workspace in the sidebar hides its logical sub-workspaces too; expanding it brings them (and deeper levels) back. A sub-workspace can also be collapsed on its own. Native parents follow DSH's own expand/collapse state; a leaf workspace with logical children gets a plugin-owned ▾/▸ caret before its title (expanded by default, collapses every descendant, persisted locally).
 - **Drag to change the relation** — drag a workspace row onto another workspace row. The top or bottom quarter = sibling directly above or below the target; the middle half = become a child of the target (appended after its existing children). Drops cross native parents, and self/descendant drops are rejected. Only the logical relation and sibling order change; folders stay untouched.
 - **Shared region styling** — a main workspace with at least one visible sub-workspace, and all of its visible descendants, share one faint colour wash, a left accent and rounded corners with no gaps between members, clearly distinct from a plain standalone main workspace. When collapsed to a single row it returns to the normal style.
-- **New local storage** — sibling order lives in `dsh-workspace-decor.relation-order.v1`; the original relation format is unchanged.
+- **Stronger active workspace highlight** — the active workspace row gets a richer matching tint, a brighter thicker left accent with a glow, a 2px outline, a 2px icon ring and a bold title; its whole project section also deepens its wash and border.
+- **New local storage** — sibling order lives in `dsh-workspace-decor.relation-order.v1` and leaf-parent collapse state lives in `dsh-workspace-decor.relation-collapsed.v1`; the original relation format is unchanged.
 
 ### What it does
 

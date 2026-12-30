@@ -872,7 +872,11 @@ test('the appearance opacity slider stays in sync with the stored value and rese
 
 test('new appearance strings exist in both Chinese and English catalogues', () => {
   const { api } = load()
-  for (const key of ['appearance.title', 'opacity.label', 'opacity.hint', 'opacity.reset']) {
+  for (const key of [
+    'appearance.title', 'opacity.label', 'opacity.hint', 'opacity.reset',
+    'dialog.subtitle', 'dialog.close', 'icon.auto', 'tools.summary', 'tools.hint',
+    'sub.count', 'sub.removeFromParent', 'sub.detached', 'sub.back', 'sub.viewHint',
+  ]) {
     assert.equal(typeof api.en[key], 'string', key + ' en')
     assert.equal(typeof api.zh[key], 'string', key + ' zh')
     assert.equal(typeof api.extraStrings[key], 'string', key + ' extra')

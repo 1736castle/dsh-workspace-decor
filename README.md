@@ -24,7 +24,8 @@ DSH 侧栏里每个工作区是一个项目块：项目行和它下面的会话�
 - **折叠联动**：在侧栏收起一个主工作区时，挂在它下面的逻辑子工作区会一起隐藏；重新展开后子工作区和更下一层都会回来。子工作区自己也能单独收起。有原生子工作区的主工作区跟随 DSH 原生折叠状态；叶子工作区如果挂了逻辑子工作区，插件会在它标题前加一个自己的 ▾/▸ 小箭头，默认展开，点一下收起全部后代，再点展开，箭头状态会记在本机。
 - **拖拽调整关系**：把工作区行拖到另一个工作区行上，按落点位置分三种：上 1/4 或下 1/4 = 成为同级、放在目标上方或下方；中间一半 = 成为目标的子工作区（追加到现有子工作区后面）。跨原生父级也可以拖，不能拖到自身或自己的后代上。拖拽只改逻辑关系与兄弟顺序，依旧不动真实文件夹。
 - **父工作区卡片**：一个父工作区连同它下面所有可见的子工作区合成一张圆角卡片：同一片不透明底色、左侧色条和细边框，成员之间没有空隙。子工作区全部收起后，父工作区仍保留自己的卡片，不会突然变回普通行。
-- **透明度可调**：工作区默认完全不透明，不再一层层叠半透明色。点「关注会话」右上角的 🎨 打开外观设置，拖动「工作区不透明度」即可在 0%～100% 之间调整（每格 5%）；旁边的「恢复默认」一键回到 100%。界面上的百分比、滑条和按钮状态会同步更新，设置自动记住。
+- **透明度可调**：工作区默认完全不透明，不再一层层叠半透明色。可以在 **工作区设置 → 透明度滑条** 直接调整，也可以点「关注会话」右上角的 🎨，拖动「工作区不透明度」在 0%～100% 之间调整（每格 5%）；旁边的「恢复默认」一键回到 100%。界面上的百分比、滑条和按钮状态会同步更新，设置自动记住。
+- **紧凑的工作区设置页**：右键工作区只剩一个 **工作区设置** 入口，不再把图标与颜色、管理子工作区分成多个菜单。设置页首屏只有当前图标、主色和**不透明度滑条**（0%～100%，每格 5%，可单独恢复 100%）；图标盘、30 色盘、标题文字色、继承父工作区和批量工具都折叠起来，点需要的那一行才展开，同一时间只展开一组。底部固定有 **管理子工作区** 入口。
 - **当前工作区更醒目**：正在使用的工作区行使用更浓的同色底、更亮的左侧粗色条和光晕、2px 外圈、2px 图标环以及加粗标题；它所在的整个项目区块也加深底色和边框。颜色仍由项目自身配色派生，不遮住文字。
 - **新增本地存储**：兄弟顺序单独存于 `dsh-workspace-decor.relation-order.v1`，折叠状态单独存于 `dsh-workspace-decor.relation-collapsed.v1`，工作区不透明度存于 `dsh-workspace-decor.v1.workspace-opacity`（默认 100% 时不写存储），原有关系表格式不变。
 
@@ -33,7 +34,7 @@ DSH 侧栏里每个工作区是一个项目块：项目行和它下面的会话�
 - **图标与颜色**：每个项目行可挑表情图标、圆环色和左侧色条；项目行、会话区块、工作区选择器、输入框项目切换器和会话标签使用同一套配色。
 - **关注会话（置顶）**：侧栏顶部的「★ 关注会话」面板按等待我回复、正在执行、已完成未读和当前会话分组；分组配色、折叠状态、已完成未读的烟花效果以及颜色自定义都保存在本地浏览器。
 - **自动配色**：新项目按工作区 id 得到颜色，刷新后不变；增加或删除项目不会给其他项目换色。嵌套子项目保留自己的颜色。
-- **子工作区管理**：在项目对话框里新建、重命名、移除子工作区（这一步是 DSH 自带的真实子文件夹管理）；输入框项目切换器可展开、折叠子工作区层级。
+- **子工作区管理**：在工作区设置页底部进入，列出侧栏中**直接挂在这个工作区下面的子工作区**——按文件夹路径嵌套的和手动移动/拖进来的都会显示，不再出现「明明有子工作区却提示还没有」的情况。可以新建真实子文件夹、重命名、移出层级（只解除侧栏父子关系，保留文件夹和工作区）或移除工作区记录；返回键回到设置页。输入框项目切换器也可展开、折叠子工作区层级。
 - **逻辑层级**：已有工作区可以只通过关系表移动到另一个工作区下面，侧栏按该关系显示缩进和同区域底色。这个逻辑层级只保存在当前浏览器，不写回 DSH 的目录结构。
 - **中英文界面**：右键菜单、关系对话框、提示和预览同时提供中文和英文文案。
 
@@ -91,7 +92,8 @@ Every workspace in the DSH sidebar is a project block: a project row plus its se
 - **Collapse follows the logical tree** — collapsing a main workspace in the sidebar hides its logical sub-workspaces too; expanding it brings them (and deeper levels) back. A sub-workspace can also be collapsed on its own. Native parents follow DSH's own expand/collapse state; a leaf workspace with logical children gets a plugin-owned ▾/▸ caret before its title (expanded by default, collapses every descendant, persisted locally).
 - **Drag to change the relation** — drag a workspace row onto another workspace row. The top or bottom quarter = sibling directly above or below the target; the middle half = become a child of the target (appended after its existing children). Drops cross native parents, and self/descendant drops are rejected. Only the logical relation and sibling order change; folders stay untouched.
 - **Parent-workspace cards** — a parent workspace and all of its visible sub-workspaces form one rounded card: one opaque background, a left accent stripe and a thin outline, with no gaps between members. When every child is collapsed the parent keeps its own card instead of falling back to a plain row.
-- **Adjustable opacity** — workspace surfaces are fully opaque by default instead of stacking translucent washes. Open the appearance palette with 🎨 at the top-right of **Followed conversations** and drag **Workspace opacity** from 0% to 100% in 5% steps; **Reset opacity** restores 100%. The percentage, slider and button state update together and the choice is remembered.
+- **Adjustable opacity** — workspace surfaces are fully opaque by default instead of stacking translucent washes. Drag the **Workspace opacity** slider directly in **Workspace settings**, or open the appearance palette with 🎨 at the top-right of **Followed conversations**; either way it runs from 0% to 100% in 5% steps and its reset restores 100%. The percentage, slider and button state update together and the choice is remembered.
+- **Compact workspace settings** — the workspace context menu has one **Workspace settings** entry instead of separate icon/colour and sub-workspace items. The first view shows only the current icon, main colour and an always-visible **opacity slider** (0%–100%, 5% steps, with its own reset to 100%). The icon grid, 30-colour palette, title text colour, parent inheritance and batch tools stay collapsed until the row you need is clicked; only one group opens at a time. **Manage sub-workspaces** is always at the bottom.
 - **Stronger active workspace highlight** — the active workspace row gets a richer matching tint, a brighter thicker left accent with a glow, a 2px outline, a 2px icon ring and a bold title; its whole project section also deepens its wash and border.
 - **New local storage** — sibling order lives in `dsh-workspace-decor.relation-order.v1`, leaf-parent collapse state lives in `dsh-workspace-decor.relation-collapsed.v1`, and workspace opacity lives in `dsh-workspace-decor.v1.workspace-opacity` (deleted at the 100% default); the original relation format is unchanged.
 
@@ -100,7 +102,7 @@ Every workspace in the DSH sidebar is a project block: a project row plus its se
 - **Icons and colours** — choose an emoji icon, ring colour and left colour bar for every project row. The same palette is carried into project rows, session blocks, the workspace picker, the composer project switcher and session badges.
 - **Followed conversations (pinned)** — the sticky **★ Followed conversations** panel groups waiting, running, completed-unread and current conversations. Per-group colours, fold state, fireworks for completed-unread rows and custom palettes are stored locally.
 - **Automatic colours** — new projects get a colour derived from their workspace ID; it survives reloads and adding or removing projects never recolours others. Nested sub-projects keep their own colour.
-- **Sub-workspace management** — create, rename and remove sub-workspaces from a project dialog (DSH's own real-folder operation); the composer project switcher can expand or collapse that hierarchy.
+- **Sub-workspace management** — open it from the bottom of workspace settings. It lists the workspaces shown **directly under this workspace in the sidebar** — both folders nested by path and workspaces attached by drag or move — so a workspace with logical children is no longer reported as empty. Create a real child folder, rename, remove from the hierarchy (only the sidebar parent link is removed; the folder and workspace remain) or remove the workspace record, then go back to settings. The composer project switcher can also expand or collapse the hierarchy.
 - **Logical hierarchy** — an existing workspace can be moved under another workspace by changing only the relation table. The sidebar renders the indentation and the shared family region; this logical hierarchy is browser-local and never written to the DSH directory layout.
 - **Chinese and English UI** — context menus, relation dialogs, messages and previews are localized in both languages.
 

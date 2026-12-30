@@ -6,7 +6,7 @@
 
 ## 设置与外观
 
-- 右键工作区行选 **图标与颜色**，或点行首图标打开设置。可选项包括表情图标、颜色、标题文字色，以及恢复默认。
+- 右键工作区行只有 **工作区设置** 一个入口（或点行首图标）。设置页采用渐进式披露：首屏只显示当前图标、主色和 **不透明度滑条**（`data-dws-opacity-input`，0%～100%，步进 5），并常驻底部 **管理子工作区** 入口（`data-dws-manage-children`）；图标盘、30 色盘、标题文字色、父级继承和批量工具均为折叠区（`data-dws-disclosure-btn` / `data-dws-disclosure`），点开一组时收起另一组。`data-dws-opacity-reset` 只恢复 100%，底部「恢复默认」同时重置图标/颜色/文字色/继承与不透明度。所有文案在 `en`、`zh` 中成对提供。
 - 颜色预设有 30 种，并支持自定义取色器和十六进制输入。每个工作区的颜色由 ID 自动派生；增加、删除或移动工作区不会让其他项目换色。
 - 项目行、该项目下的会话区块、新建会话的工作区选择器、输入框项目切换器和会话标签共用同一个颜色；带 `data-dws-*` 的标记与 CSS 自定义属性只作用于界面节点。
 - 关注会话面板、分组配色、折叠状态和烟花效果属于同一客户端模块，数据仍保存在本机浏览器。
@@ -41,6 +41,8 @@ DSH 0.3 把 `uiSession.sessionStatus` 拆成单独的受追踪服务。`client.j
 
 在项目对话框里新建、重命名、移除子工作区是 DSH 自带的工作区管理能力，会在真实工作区目录下操作真实子文件夹。它与“移动到其他工作区”不同：后者是 0.12.0 新增的**逻辑关系表**，不调用任何目录操作，也不改写注册表。界面文案分别标明这两种操作。
 
+工作区设置页底部的 `button[data-dws-manage-children="1"]` 调用 `openDialog({ mode: 'manage', ..., originDialog: <设置页 payload> })` 进入 `ManagerCard`。`ManagerCard` 的列表直接取 `relationForestOf(items, relationParents, false, relationOrders).map.get(parentId).children`，所以显示的是**生效的侧栏直接子工作区**：按路径嵌套的、拖拽成子级的、移动到父级下的都在内；只列直接子级，孙子级不重复列出。每行带 `[data-dws-child-id]`，可新建真实子文件夹、重命名、移出层级（`moveWorkspaceRelation(child.id, null, true)`：只改关系表，保留文件夹与工作区记录，提示 `sub.detached`）或打开移除确认。顶部 `button[data-dws-create-child="1"]` 为当前父级新建子目录；`originDialog` 让「返回」按钮回到上一层管理或设置页。右键菜单只保留 `decor`（工作区设置）、`workspace-move` 和按条件出现的 `workspace-move-root`；不再注册独立的 `sub-workspace-manage` / `sub-workspace-create`。
+
 ## 折叠联动、拖拽关系、父工作区卡片与透明度
 
 - **折叠联动**：原生父级（由 `workspaceTreeOf(items, false)` 的 `parent` 关系求出集合）仍读取标题行的 `aria-expanded`，为 `false` 时把逻辑森林里的所有后代加上 `data-dws-relation-hidden="1"`（`display:none`）。叶子工作区没有原生子行，宿主的 `aria-expanded="false"` 只表示文件夹图标收着，不能当作折叠内容；因此只要它在逻辑森林里 `node.children.length > 0`，`syncRelationLayout` 就给它标题前追加插件自己的 `button.dws-wsToggle[data-dws-ws-toggle="<工作区id>"]`：初始（未记录）为展开，显示 `▾`、`aria-expanded="true"`、`aria-label="收起子工作区"`；点击后把该 id 写入折叠集合，按钮变 `▸`/`false`/“展开子工作区”，所有后代隐藏，再点恢复。折叠集合存在 `dsh-workspace-decor.relation-collapsed.v1`（`{"version":1,"collapsed":[...]}`），重载后保持。点击在 document 捕获阶段最先被拦截并 `stopPropagation`，不会触发宿主行点击；在按钮上 `dragstart` 被取消；按钮用 `order:-1` 放在行最左侧并跟随项目 accent。MutationObserver 仍观察 `aria-expanded` 属性，原生父级切换无需刷新；DOM 重绘后同步函数复用已有按钮并移除孤儿按钮，卸载时全部清除。
@@ -49,6 +51,7 @@ DSH 0.3 把 `uiSession.sessionStatus` 拆成单独的受追踪服务。`client.j
 - **兄弟顺序表**：键 `dsh-workspace-decor.relation-order.v1`，值 `{"version":1,"orders":{"<父id或空串根级>":["<子id>", ...]}}`。`relationForestOf` 增加第 4 个可选参数 `orders`：不按标题排序时，兄弟先按表内下标排，表外成员保持原生列表顺序排在后面。`syncRelationLayout` 的排序是“表内下标 → DOM 顺序 → 原生顺序”，所以跨原生父级的 `after` 也能落到正确的可见位置。`autoSortWorkspaces`（按标题排序）会清空顺序表，避免旧的手动顺序盖过显式排序。对话框的“移动到其他工作区”仍只写关系表，不碰顺序表。
 - **父工作区卡片**：侧栏最外层公共容器标记 `data-dws-rel-list="1"` 后作为 flex 列。`syncRelationLayout` 计算每个可见节点的逻辑根，把同一个根下的可见成员分组；根在逻辑森林里有子节点时，即使子节点全部收起、可见组只剩根自己，也加 `data-dws-rel-family="1"`、`start`、`root`、`end` 并写入 `--dws-family-bg` / `--dws-family-line` / `--dws-family-border`，让父工作区保持卡片；没有可见子级的普通同级工作区不加这些属性。有子成员时：第一个加 `start` + `root`，最后一个加 `end`，其余加 `continued`。卡片底色/左色条/细边框用根工作区颜色按不透明度混色，`margin-top/bottom:0` 去掉成员间隙，首尾 12px 圆角、1.5px 内描边。
 - **不透明度**：`workspaceSurfaceColor()` 从侧栏祖先背景合成当前主题的基准色（暗 `rgb(28,30,35)`、亮 `rgb(249,250,251)`），`workspaceColorOn(color, weight, surface, opacity)` 先用 `color-mix(in srgb, 项目色 weight%, 基准色)` 得到不透明色，opacity <100 时再与 `transparent` 混合，0 返回 `transparent`。正常分组 `tintOf/selectOf/activeBgOf/line` 和卡片 `familyBgOf/familyLineOf/familyBorderOf` 都走这一套，默认 100% 不再叠半透明层；关注会话面板配色 `followItemBg` 不在此范围。值存 `dsh-workspace-decor.v1.workspace-opacity`（步进 5，0–100；默认 100 时删除键），`normalizeWorkspaceOpacity` 容错非法值，`setWorkspaceOpacity` 更新内存、写存储、刷新面板并 `scheduleSync()`。🎨 面板内含 range 输入（`data-dws-opacity-input`）、百分比（`data-dws-opacity-value`）和恢复默认按钮（`data-dws-opacity-reset`）；`applyFollowColors` 末尾调用 `applyWorkspaceOpacityUI` 同步控件（拖动时跳过正在聚焦的 input，避免打断手势），document 捕获阶段的 `input/change` 监听把值送入 `setWorkspaceOpacity`，点击恢复按钮回到 100%。
+- **设置页控件**：`DialogCard` 使用局部 `openSection` 状态实现手风琴式渐进披露；首屏直接渲染不透明度 range 与百分比、重置按钮，`onChange` 调用 `setWorkspaceOpacity` 并同步局部状态。父级继承开关放在展开后的「标题文字色」组内，图标/主色/文字色选择后才写 `updateEntry`；底部「恢复默认」同时重置外观字段与不透明度（恢复到 100 并删除存储键）。`applyWorkspaceOpacityUI` 仍用于关注会话面板，配置页的无障碍状态由 React props（`aria-valuetext`、`disabled`、`value`）维护。
 - **当前工作区高亮**：`tintOf` 暗色 active 由 24% 提到 30%、亮色 20%→24%，`lineOf` active 55%→78%，`selectOf` 暗36%/亮26%；新增 `activeBgOf`（暗 46%、亮 34%）写入区块变量 `--dws-group-active-bg`。当前区块边框加粗为 2px；`[data-dws-row][data-dws-active="1"]` 使用该变量作整行同色圆角底（`!important`）、1px 同色内圈，左侧条加宽到 4px 并带光晕，图标环 1.5px→2px，标题 `font-weight:700`。高亮仍由项目色 `color-mix` 派生，暗色/亮色分别取值，文字用原继承色或自定义标题色。
 - **写入顺序**：`persistRelationDrag` 先写顺序键再写关系键，两者都成功后才替换内存里的 `relationOrders` / `relationParents` 并通知重排；任何一次写入异常都报 `E_STORAGE`。对话框的 `persistRelationParents` 保持原样（单次写关系键）。
 

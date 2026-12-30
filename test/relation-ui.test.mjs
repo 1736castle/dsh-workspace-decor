@@ -10,7 +10,7 @@ const injected = source.replace(
         relationForestOf, relationDescendantIds, relationCandidateInfo, relationPlanFor, relationTrailText, relationWorkspaceTitle,
         relationErrorText, readRelationParents, effectiveEntry, parentWorkspaceIdOf, childNameKey,
         moveWorkspaceRelation, persistRelationParents, syncRelationLayout, RelationCard, DialogCard, ManagerCard,
-        relationDragPlan, persistRelationDrag, persistRelationOrders, readRelationOrders,
+        relationDragPlan, persistRelationDrag, persistRelationOrders, readRelationOrders, Overlay,
         getRelationOrders: () => relationOrders, RELATION_ORDER_KEY,
         getRelationParents: () => relationParents,
         getDialog: () => dialog, readWorkspaceOpacity, WORKSPACE_OPACITY_KEY,
@@ -279,7 +279,7 @@ test('root-level detach entry is not offered after the workspace is already expl
   assert.equal(ui.api.parentWorkspaceIdOf('src'), null)
 })
 
-test('workspace settings use progressive disclosure and keep opacity in the primary view', () => {
+test('workspace settings use progressive disclosure with nested sub-dialogs and keep opacity in the primary view', () => {
   const storage = new MemoryStorage({
     [COLORS]: JSON.stringify({ src: { icon: '🚀', color: '#123456', textColor: '#ABCDEF' } }),
   })
@@ -290,45 +290,71 @@ test('workspace settings use progressive disclosure and keep opacity in the prim
   try {
     let tree = ui.renderDialog(payload)
     assert.equal(tree.props['data-dws-dialog'], 'appearance')
-    // Primary view: summaries plus the always-visible opacity control.
-    assert.ok(byAttr(tree, 'data-dws-disclosure-btn', 'icon') !== null)
-    assert.ok(byAttr(tree, 'data-dws-disclosure-btn', 'color') !== null)
+    // Primary view: a short list of entries plus the always-visible opacity control.
+    assert.ok(byAttr(tree, 'data-dws-open-sub', 'icon-color') !== null)
+    assert.ok(byAttr(tree, 'data-dws-open-sub', 'text') !== null)
+    assert.ok(byAttr(tree, 'data-dws-open-sub', 'tools') !== null)
     assert.ok(byAttr(tree, 'data-dws-opacity-input', '1') !== null)
     assert.equal(textOf(byAttr(tree, 'data-dws-opacity-value', '1')), '100%')
-    assert.equal(byAttr(tree, 'data-dws-icon-grid', '1'), null, 'icon palette starts collapsed')
-    assert.equal(byAttr(tree, 'data-dws-color-grid', 'main'), null, 'colour palette starts collapsed')
-    assert.equal(byAttr(tree, 'data-dws-color-grid', 'text'), null, 'text colour palette starts collapsed')
-    assert.equal(byAttr(tree, 'data-dws-disclosure', 'tools'), null, 'tools start collapsed')
+    assert.equal(byAttr(tree, 'data-dws-disclosure-btn', 'icon'), null, 'no inline disclosure buttons remain')
+    assert.equal(byAttr(tree, 'data-dws-disclosure', 'tools'), null)
+    assert.equal(byAttr(tree, 'data-dws-icon-grid', '1'), null, 'icon palette stays out of the primary view')
+    assert.equal(byAttr(tree, 'data-dws-color-grid', 'main'), null, 'colour palette stays out of the primary view')
+    assert.equal(byAttr(tree, 'data-dws-color-grid', 'text'), null, 'text colour palette stays out of the primary view')
     assert.equal(buttonWithText(tree, ui.api.zh.autoSort), null)
     assert.equal(elements(tree, node => typeof node.props.className === 'string' && node.props.className.includes('dws-dot')).length, 0)
     assert.ok(byAttr(tree, 'data-dws-manage-children', '1') !== null, 'sub-workspace entry stays visible at the bottom')
     assert.ok(textOf(byAttr(tree, 'data-dws-manage-children', '1')).includes(ui.api.zh['sub.manage']))
 
-    click(byAttr(tree, 'data-dws-disclosure-btn', 'icon'))
-    tree = ui.renderDialog(payload)
-    assert.equal(byAttr(tree, 'data-dws-disclosure-btn', 'icon').props['aria-expanded'], 'true')
+    // Clicking an entry opens a child dialog instead of expanding a dropdown.
+    click(byAttr(tree, 'data-dws-open-sub', 'icon-color'))
+    let opened = ui.api.getDialog()
+    assert.equal(opened.mode, 'appearance-section')
+    assert.equal(opened.section, 'icon-color')
+    assert.equal(opened.workspaceId, 'src')
+    assert.equal(opened.originDialog.workspaceId, 'src')
+    const overlay = ui.api.Overlay()
+    assert.ok(String(overlay.props.className).includes('dws-stacked'), 'the settings card stays mounted behind the child card')
+    const layers = overlay.props.children
+    assert.equal(layers.length, 2)
+    assert.equal(layers[0].props['data-dws-layer'], 'origin')
+    assert.equal(layers[0].props['aria-hidden'], 'true')
+    assert.equal(layers[1].props['data-dws-layer'], 'top')
+    assert.equal(layers[1].props.children.props.payload.section, 'icon-color')
+    assert.equal(layers[1].props.children.props.payload.originDialog.workspaceId, 'src')
+    tree = ui.renderDialog(opened)
+    assert.equal(tree.props['data-dws-dialog'], 'appearance-section')
+    assert.equal(tree.props['data-dws-subsection'], 'icon-color')
     assert.equal(byAttr(tree, 'data-dws-icon-grid', '1').props.children.length, 24)
-    assert.equal(byAttr(tree, 'data-dws-color-grid', 'main'), null)
-
-    click(byAttr(tree, 'data-dws-disclosure-btn', 'color'))
-    tree = ui.renderDialog(payload)
-    assert.equal(byAttr(tree, 'data-dws-icon-grid', '1'), null, 'opening colour closes the icon palette')
     assert.equal(byAttr(tree, 'data-dws-color-grid', 'main').props.children.length, 30)
+    assert.equal(byAttr(tree, 'data-dws-color-grid', 'text'), null)
+    assert.equal(byAttr(tree, 'data-dws-subpanel', 'icon-color') !== null, true)
 
-    click(byAttr(tree, 'data-dws-disclosure-btn', 'text'))
+    // Back returns to the settings dialog, and another section opens its own child dialog.
+    click(byAttr(tree, 'data-dws-sub-back', '1'))
+    assert.equal(ui.api.getDialog().mode, undefined)
     tree = ui.renderDialog(payload)
+    click(byAttr(tree, 'data-dws-open-sub', 'text'))
+    opened = ui.api.getDialog()
+    assert.equal(opened.mode, 'appearance-section')
+    assert.equal(opened.section, 'text')
+    tree = ui.renderDialog(opened)
     assert.equal(byAttr(tree, 'data-dws-color-grid', 'main'), null)
     assert.equal(byAttr(tree, 'data-dws-color-grid', 'text').props.children.length, 30)
-    assert.ok(byAttr(tree, 'data-dws-disclosure', 'text') !== null)
-    assert.ok(elements(byAttr(tree, 'data-dws-disclosure', 'text'), node => node.props.className === 'dws-toggle').length === 2, 'a child can inherit from its parent inside the expandable text section')
+    assert.ok(elements(byAttr(tree, 'data-dws-subpanel', 'text'), node => node.props.className === 'dws-toggle').length === 2, 'a child can inherit from its parent inside the text colour child dialog')
 
-    click(byAttr(tree, 'data-dws-disclosure-btn', 'tools'))
+    click(byAttr(tree, 'data-dws-sub-back', '1'))
     tree = ui.renderDialog(payload)
-    assert.equal(byAttr(tree, 'data-dws-disclosure', 'text'), null)
-    assert.ok(byAttr(tree, 'data-dws-disclosure', 'tools') !== null)
+    click(byAttr(tree, 'data-dws-open-sub', 'tools'))
+    opened = ui.api.getDialog()
+    assert.equal(opened.section, 'tools')
+    tree = ui.renderDialog(opened)
+    assert.ok(byAttr(tree, 'data-dws-subpanel', 'tools') !== null)
     assert.ok(buttonWithText(tree, ui.api.zh.autoSort) !== null)
 
     // The opacity slider writes the shared workspace opacity immediately.
+    click(byAttr(tree, 'data-dws-sub-back', '1'))
+    tree = ui.renderDialog(payload)
     const slider = byAttr(tree, 'data-dws-opacity-input', '1')
     slider.props.onChange({ target: { value: '35' } })
     assert.equal(storage.getItem(ui.api.WORKSPACE_OPACITY_KEY), '35')
@@ -343,13 +369,15 @@ test('workspace settings use progressive disclosure and keep opacity in the prim
     assert.equal(byAttr(tree, 'data-dws-opacity-reset', '1').props.disabled, true)
 
     // Reset restores appearance too, including an explicitly saved opacity.
-    click(byAttr(tree, 'data-dws-disclosure-btn', 'color'))
-    tree = ui.renderDialog(payload)
+    click(byAttr(tree, 'data-dws-open-sub', 'icon-color'))
+    tree = ui.renderDialog(ui.api.getDialog())
     const colorButtons = elements(byAttr(tree, 'data-dws-color-grid', 'main'), node => node.type === 'button')
     assert.equal(colorButtons.length, 30)
     // Choosing a swatch overrides the colour and clears background inheritance.
     colorButtons[0].props.onClick()
     assert.equal(ui.api.effectiveEntry('src').color, '#4C8DFF')
+    click(byAttr(tree, 'data-dws-sub-back', '1'))
+    tree = ui.renderDialog(payload)
     byAttr(tree, 'data-dws-opacity-input', '1').props.onChange({ target: { value: '40' } })
     tree = ui.renderDialog(payload)
     const foot = elements(tree, node => node.props.className === 'dws-foot')[0]
@@ -421,8 +449,15 @@ test('sub-workspace manager lists direct logical children rather than only folde
   assert.equal(JSON.parse(storage.getItem(COLORS) || '{}') && Object.keys(JSON.parse(storage.getItem(COLORS) || '{}')).length, 0)
 })
 
-test('the workspace context menu exposes one merged settings entry and no separate sub-workspace dialogs', () => {
+test('the workspace context menu exposes merged settings and add-child with its own icon, without move entries', () => {
   assert.equal(source.includes("id: 'sub-workspace-manage'"), false)
   assert.equal(source.includes("id: 'sub-workspace-create'"), false)
-  assert.equal(source.includes("id: 'workspace-move'"), true)
+  assert.equal(source.includes("id: 'workspace-move'"), false)
+  assert.equal(source.includes("id: 'workspace-move-root'"), false)
+  assert.equal(source.includes("label: t('relation.menu')"), false)
+  assert.ok(source.includes("id: 'decor'"))
+  assert.ok(source.includes("id: 'workspace-add-child'"))
+  assert.ok(source.includes("label: t('sub.create')"))
+  assert.ok(source.includes("key: 'workspace.decorAdd'"))
+  assert.equal(source.includes("icon: { key: 'workspace.decorAdd' }"), true)
 })

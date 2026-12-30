@@ -12,9 +12,9 @@ DSH 侧栏里每个工作区是一个项目块：项目行和它下面的会话�
 
 ### 0.12.0 更新要点
 
-- **工作区从属改为独立关系表**：在已有工作区右键菜单点 **移动到其他工作区…**，选择父工作区并确认。插件只更新浏览器端的逻辑关系表 `dsh-workspace-decor.relations.v1`，然后按新关系在侧栏显示父子层级。
+- **工作区从属改为独立关系表**：拖一个工作区行到另一个工作区中间，或在 **工作区设置 → 管理子工作区** 里管理直接子工作区；右键的 **新建子工作区** 带加号图标，会直接新建真实子文件夹并登记为子工作区。逻辑拖拽只更新浏览器端的 `dsh-workspace-decor.relations.v1`，然后按新关系在侧栏显示父子层级。
 - **不移动文件夹**：不重命名、不复制、不删除、不搬动任何目录，也不修改 DSH 工作区记录里的路径、会话语录或配色。源工作区 ID、图标、颜色、标题文字色、继承设置和已有子工作区都保留。
-- **只改展示从属**：预览显示的是“当前层级 → 新层级”和“真实路径保持不变”。还可以在右键菜单点 **移回顶层** 解除逻辑父子关系。
+- **只改展示从属**：拖拽只改逻辑从属；在「管理子工作区」里点 **移出子工作区** 可解除逻辑父子关系，文件夹和工作区都保留。
 - **安全校验**：不能设为自身或自己的后代，拒绝形成环；父工作区必须仍然存在。写入关系表前先校验，并以单次 localStorage 写入保存，失败时保持原关系不变；删除或失效的工作区在显示时自动忽略，不出现悬空引用。
 - **移除 0.11.0 的宿主端目录移动**：不再有移动文件夹、跨盘检查和宿主移动路由，因而不会出现“移动工作区时发生内部错误”这类由目录操作带来的失败。保留 0.10.1 的 DSH 0.3.0-rc.5 客户端服务注入修复，并修正内置默认工作区在预览中的本地化名称。
 - **常驻加载**：本版是纯客户端实现，安装或更新后刷新 DSH 网页即可；无需重启 DSH 宿主。
@@ -25,7 +25,7 @@ DSH 侧栏里每个工作区是一个项目块：项目行和它下面的会话�
 - **拖拽调整关系**：把工作区行拖到另一个工作区行上，按落点位置分三种：上 1/4 或下 1/4 = 成为同级、放在目标上方或下方；中间一半 = 成为目标的子工作区（追加到现有子工作区后面）。跨原生父级也可以拖，不能拖到自身或自己的后代上。拖拽只改逻辑关系与兄弟顺序，依旧不动真实文件夹。
 - **父工作区卡片**：一个父工作区连同它下面所有可见的子工作区合成一张圆角卡片：同一片不透明底色、左侧色条和细边框，成员之间没有空隙。子工作区全部收起后，父工作区仍保留自己的卡片，不会突然变回普通行。
 - **透明度可调**：工作区默认完全不透明，不再一层层叠半透明色。可以在 **工作区设置 → 透明度滑条** 直接调整，也可以点「关注会话」右上角的 🎨，拖动「工作区不透明度」在 0%～100% 之间调整（每格 5%）；旁边的「恢复默认」一键回到 100%。界面上的百分比、滑条和按钮状态会同步更新，设置自动记住。
-- **紧凑的工作区设置页**：右键工作区只剩一个 **工作区设置** 入口，不再把图标与颜色、管理子工作区分成多个菜单。设置页首屏只有当前图标、主色和**不透明度滑条**（0%～100%，每格 5%，可单独恢复 100%）；图标盘、30 色盘、标题文字色、继承父工作区和批量工具都折叠起来，点需要的那一行才展开，同一时间只展开一组。底部固定有 **管理子工作区** 入口。
+- **渐进式设置页与子弹窗**：右键工作区只有 **工作区设置** 和 **新建子工作区**（独立加号图标）两个入口，不再有“移动到其他工作区”。设置页首屏只放 **不透明度滑条**（0%～100%，每格 5%，可单独恢复 100%）和几行入口：图标与颜色、标题文字颜色、工具、管理子工作区。点任一入口会打开叠在原设置页上的子弹窗，左上有返回键；图标盘、30 色盘、继承父工作区、批量工具分别放在对应子弹窗里，不再用手风琴下拉。
 - **当前工作区更醒目**：正在使用的工作区行使用更浓的同色底、更亮的左侧粗色条和光晕、2px 外圈、2px 图标环以及加粗标题；它所在的整个项目区块也加深底色和边框。颜色仍由项目自身配色派生，不遮住文字。
 - **新增本地存储**：兄弟顺序单独存于 `dsh-workspace-decor.relation-order.v1`，折叠状态单独存于 `dsh-workspace-decor.relation-collapsed.v1`，工作区不透明度存于 `dsh-workspace-decor.v1.workspace-opacity`（默认 100% 时不写存储），原有关系表格式不变。
 
@@ -93,7 +93,7 @@ Every workspace in the DSH sidebar is a project block: a project row plus its se
 - **Drag to change the relation** — drag a workspace row onto another workspace row. The top or bottom quarter = sibling directly above or below the target; the middle half = become a child of the target (appended after its existing children). Drops cross native parents, and self/descendant drops are rejected. Only the logical relation and sibling order change; folders stay untouched.
 - **Parent-workspace cards** — a parent workspace and all of its visible sub-workspaces form one rounded card: one opaque background, a left accent stripe and a thin outline, with no gaps between members. When every child is collapsed the parent keeps its own card instead of falling back to a plain row.
 - **Adjustable opacity** — workspace surfaces are fully opaque by default instead of stacking translucent washes. Drag the **Workspace opacity** slider directly in **Workspace settings**, or open the appearance palette with 🎨 at the top-right of **Followed conversations**; either way it runs from 0% to 100% in 5% steps and its reset restores 100%. The percentage, slider and button state update together and the choice is remembered.
-- **Compact workspace settings** — the workspace context menu has one **Workspace settings** entry instead of separate icon/colour and sub-workspace items. The first view shows only the current icon, main colour and an always-visible **opacity slider** (0%–100%, 5% steps, with its own reset to 100%). The icon grid, 30-colour palette, title text colour, parent inheritance and batch tools stay collapsed until the row you need is clicked; only one group opens at a time. **Manage sub-workspaces** is always at the bottom.
+- **Progressive settings with child dialogs** — the workspace context menu has **Workspace settings** and **New sub-workspace** (with its own plus icon); the move entries are gone. The first view shows only the **opacity slider** (0%–100%, 5% steps, with a reset to 100%) and a short list: Icon and colour, Title text colour, Tools, and Manage sub-workspaces. Clicking any entry opens a child dialog stacked on the settings card with a Back button; palettes, parent inheritance and bulk tools live inside those child dialogs instead of inline dropdowns.
 - **Stronger active workspace highlight** — the active workspace row gets a richer matching tint, a brighter thicker left accent with a glow, a 2px outline, a 2px icon ring and a bold title; its whole project section also deepens its wash and border.
 - **New local storage** — sibling order lives in `dsh-workspace-decor.relation-order.v1`, leaf-parent collapse state lives in `dsh-workspace-decor.relation-collapsed.v1`, and workspace opacity lives in `dsh-workspace-decor.v1.workspace-opacity` (deleted at the 100% default); the original relation format is unchanged.
 

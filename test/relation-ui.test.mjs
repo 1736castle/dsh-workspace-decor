@@ -10,6 +10,8 @@ const injected = source.replace(
         relationForestOf, relationDescendantIds, relationCandidateInfo, relationPlanFor, relationTrailText, relationWorkspaceTitle,
         relationErrorText, readRelationParents, effectiveEntry, parentWorkspaceIdOf, childNameKey,
         moveWorkspaceRelation, persistRelationParents, syncRelationLayout, RelationCard,
+        relationDragPlan, persistRelationDrag, persistRelationOrders, readRelationOrders,
+        getRelationOrders: () => relationOrders, RELATION_ORDER_KEY,
         getRelationParents: () => relationParents,
         setTestRuntime: value => { runtime = value },
         setTestTranslator: value => { translate = value },

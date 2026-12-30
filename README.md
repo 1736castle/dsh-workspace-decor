@@ -19,13 +19,20 @@ DSH 侧栏里每个工作区是一个项目块：项目行和它下面的会话�
 - **移除 0.11.0 的宿主端目录移动**：不再有移动文件夹、跨盘检查和宿主移动路由，因而不会出现“移动工作区时发生内部错误”这类由目录操作带来的失败。保留 0.10.1 的 DSH 0.3.0-rc.5 客户端服务注入修复，并修正内置默认工作区在预览中的本地化名称。
 - **常驻加载**：本版是纯客户端实现，安装或更新后刷新 DSH 网页即可；无需重启 DSH 宿主。
 
+### 本次新增：折叠联动、拖拽关系与同区域样式
+
+- **折叠联动**：在侧栏收起一个主工作区时，挂在它下面的逻辑子工作区会一起隐藏；重新展开后子工作区和更下一层都会回来。子工作区自己也能单独收起。只有本来就有原生子工作区的主工作区才算可收起；叶子工作区默认的关闭文件夹图标不会把逻辑子工作区藏起来。
+- **拖拽调整关系**：把工作区行拖到另一个工作区行上，按落点位置分三种：上 1/4 或下 1/4 = 成为同级、放在目标上方或下方；中间一半 = 成为目标的子工作区（追加到现有子工作区后面）。跨原生父级也可以拖，不能拖到自身或自己的后代上。拖拽只改逻辑关系与兄弟顺序，依旧不动真实文件夹。
+- **同区域视觉**：一个主工作区下面只要挂着至少一个可见的子工作区，这一整家子就用同一片淡底色和左侧色条连成一个圆角区域，成员之间没有间隙，明显区别于旁边单独的主工作区。全部收起或只剩主工作区时恢复普通样式。
+- **新增本地存储**：兄弟顺序单独存于 `dsh-workspace-decor.relation-order.v1`，原有关系表格式不变。
+
 ### 功能
 
 - **图标与颜色**：每个项目行可挑表情图标、圆环色和左侧色条；项目行、会话区块、工作区选择器、输入框项目切换器和会话标签使用同一套配色。
 - **关注会话（置顶）**：侧栏顶部的「★ 关注会话」面板按等待我回复、正在执行、已完成未读和当前会话分组；分组配色、折叠状态、已完成未读的烟花效果以及颜色自定义都保存在本地浏览器。
 - **自动配色**：新项目按工作区 id 得到颜色，刷新后不变；增加或删除项目不会给其他项目换色。嵌套子项目保留自己的颜色。
 - **子工作区管理**：在项目对话框里新建、重命名、移除子工作区（这一步是 DSH 自带的真实子文件夹管理）；输入框项目切换器可展开、折叠子工作区层级。
-- **逻辑层级**：已有工作区可以只通过关系表移动到另一个工作区下面，侧栏按该关系显示缩进和引导线。这个逻辑层级只保存在当前浏览器，不写回 DSH 的目录结构。
+- **逻辑层级**：已有工作区可以只通过关系表移动到另一个工作区下面，侧栏按该关系显示缩进和同区域底色。这个逻辑层级只保存在当前浏览器，不写回 DSH 的目录结构。
 - **中英文界面**：右键菜单、关系对话框、提示和预览同时提供中文和英文文案。
 
 ### 安装
@@ -39,13 +46,14 @@ DSH 侧栏里每个工作区是一个项目块：项目行和它下面的会话�
 - `npm run check:client-id`：检查 `package.json` 的 `name`、`cordis.patch.yml` 的 `insert.name` 与 `client.js` 注册 id 三者一致。
 - `npm run check:compat`：检查打包清单、客户端服务注入声明、关系表实现和宿主端无文件/路径移动能力。
 - `npm test`：运行注册 id 检查、兼容检查和完整自动测试；需要 Node.js 22 或更高版本。
-- 测试覆盖：关系表解析、父子环与自指拒绝、失效父级和孤儿清理、原子写入失败与回滚、重启持久化、默认工作区本地化、关系对话框交互，以及配色/现有功能不回归。
+- 测试覆盖：关系表解析、父子环与自指拒绝、失效父级和孤儿清理、原子写入失败与回滚、重启持久化、默认工作区本地化、关系对话框交互、拖拽成子级/同级与排序持久化、折叠隐藏子级、叶子逻辑父不误折叠、同区域标记，以及配色/现有功能不回归。
 
 ### 存储与兼容
 
 - 已配置项：`dsh-workspace-decor.v1`（本机浏览器 localStorage）。
 - 关注会话配色：`dsh-workspace-decor.v1.follow.colors`。
 - 逻辑工作区关系：`dsh-workspace-decor.relations.v1`，内容为带版本号的 `childId → parentId` 表；只存于本机浏览器。
+- 兄弟顺序：`dsh-workspace-decor.relation-order.v1`，内容为 `{"version":1,"orders":{"<父工作区id或空串根级>":["子id", ...]}}`；只存于本机浏览器。
 - 诊断：`dsh-workspace-decor.v1.diagnostics` 记录着色项目数、标签挂载和当前关系数量等。关系表写入失败时，对话框显示具体错误，原关系保持不变。
 - 卸载插件不会删除或移动任何工作区文件夹，也不会修改 DSH 的工作区路径记录。
 
@@ -74,13 +82,20 @@ Every workspace in the DSH sidebar is a project block: a project row plus its se
 - **Removed the 0.11.0 host-side folder mover** — there is no directory rename, cross-drive check or host move route, and therefore no “internal error while moving workspace” caused by folder operations. The 0.10.1 DSH 0.3.0-rc.5 client service-injection fix is kept, and the built-in default workspace now shows its localized name in relation previews.
 - **Reload only** — 0.12.0 is a client-only update. Refresh the DSH web UI after installing or updating; restarting the host is not required for the hierarchy feature.
 
+### Added: collapse sync, drag relations and region styling
+
+- **Collapse follows the logical tree** — collapsing a main workspace in the sidebar hides its logical sub-workspaces too; expanding it brings them (and deeper levels) back. A sub-workspace can also be collapsed on its own. Only workspaces that natively own sub-workspaces are treated as collapsible; a leaf workspace's default closed-folder icon never hides its logical children.
+- **Drag to change the relation** — drag a workspace row onto another workspace row. The top or bottom quarter = sibling directly above or below the target; the middle half = become a child of the target (appended after its existing children). Drops cross native parents, and self/descendant drops are rejected. Only the logical relation and sibling order change; folders stay untouched.
+- **Shared region styling** — a main workspace with at least one visible sub-workspace, and all of its visible descendants, share one faint colour wash, a left accent and rounded corners with no gaps between members, clearly distinct from a plain standalone main workspace. When collapsed to a single row it returns to the normal style.
+- **New local storage** — sibling order lives in `dsh-workspace-decor.relation-order.v1`; the original relation format is unchanged.
+
 ### What it does
 
 - **Icons and colours** — choose an emoji icon, ring colour and left colour bar for every project row. The same palette is carried into project rows, session blocks, the workspace picker, the composer project switcher and session badges.
 - **Followed conversations (pinned)** — the sticky **★ Followed conversations** panel groups waiting, running, completed-unread and current conversations. Per-group colours, fold state, fireworks for completed-unread rows and custom palettes are stored locally.
 - **Automatic colours** — new projects get a colour derived from their workspace ID; it survives reloads and adding or removing projects never recolours others. Nested sub-projects keep their own colour.
 - **Sub-workspace management** — create, rename and remove sub-workspaces from a project dialog (DSH's own real-folder operation); the composer project switcher can expand or collapse that hierarchy.
-- **Logical hierarchy** — an existing workspace can be moved under another workspace by changing only the relation table. The sidebar renders the indentation and guide lines; this logical hierarchy is browser-local and never written to the DSH directory layout.
+- **Logical hierarchy** — an existing workspace can be moved under another workspace by changing only the relation table. The sidebar renders the indentation and the shared family region; this logical hierarchy is browser-local and never written to the DSH directory layout.
 - **Chinese and English UI** — context menus, relation dialogs, messages and previews are localized in both languages.
 
 ### Install

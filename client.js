@@ -9,6 +9,7 @@ window.__ModuleLoader__.load({
     const NS = 'workspace-decor'
     const STORAGE_KEY = 'dsh-workspace-decor.v1'
     const RELATION_KEY = 'dsh-workspace-decor.relations.v1'
+    const RELATION_ORDER_KEY = 'dsh-workspace-decor.relation-order.v1'
     const ROW_PREFIX = 'workspace:'
     const SIDEBAR_SCOPE = '[class*="_sidebar"]'
     const ICONS = [
@@ -252,6 +253,9 @@ window.__ModuleLoader__.load({
         if (anchor === undefined) working.push(target)
         else working.splice(index, 0, target)
       }
+      // Sorting by title is an explicit "follow titles everywhere" action:
+      // stale manual sibling order must not override it afterwards.
+      if (Object.keys(relationOrders).length > 0) persistRelationOrders({})
       return order.length
     }
     function autoColorPatches(items) {
@@ -349,7 +353,7 @@ window.__ModuleLoader__.load({
       }
       return false
     }
-    function relationForestOf(workspaces, rawParents, sortByTitle = false) {
+    function relationForestOf(workspaces, rawParents, sortByTitle = false, orders = {}) {
       const items = uniqueWorkspaceItems(workspaces)
       const base = workspaceTreeOf(items, false)
       const effective = {}
@@ -397,13 +401,36 @@ window.__ModuleLoader__.load({
         }
       }
       const byTitle = (a, b) => a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: 'base' })
+      /* Sibling order follows the persisted drag order first; workspaces the
+       * order table does not mention keep their native list order. */
+      const byStoredOrder = parentKey => {
+        const list = orders !== null && typeof orders === 'object' && Array.isArray(orders[parentKey]) ? orders[parentKey] : []
+        if (list.length === 0) return null
+        const position = id => {
+          const index = list.indexOf(id)
+          return index < 0 ? Number.MAX_SAFE_INTEGER : index
+        }
+        return (a, b) => {
+          const left = position(a.id !== undefined ? a.id : a.workspaceId)
+          const right = position(b.id !== undefined ? b.id : b.workspaceId)
+          return left - right
+        }
+      }
       const order = []
       const walk = (node) => {
         if (sortByTitle) node.children.sort(byTitle)
+        else {
+          const compare = byStoredOrder(node.id)
+          if (compare !== null) node.children.sort(compare)
+        }
         order.push(node.item)
         for (const child of node.children) walk(child)
       }
       if (sortByTitle) roots.sort(byTitle)
+      else {
+        const compare = byStoredOrder('')
+        if (compare !== null) roots.sort(compare)
+      }
       for (const root of roots) walk(root)
       return { roots, order, map: nodes, effectiveParents: effective, customParents: custom }
     }
@@ -768,8 +795,19 @@ window.__ModuleLoader__.load({
       /* logical workspace hierarchy: the relation table drives order and indent ---- */
       '[data-dws-rel-list="1"]{display:flex!important;flex-direction:column;align-items:stretch;min-width:0;}',
       '[data-dws-rel-flatten="1"]{display:contents!important;}',
-      '[data-dws-rel-list="1"] [data-dws-relation-child="1"]{margin-left:calc(var(--dws-rel-depth,0) * 14px);',
-      'border-left:2px solid var(--dws-rel-line,rgba(128,128,128,.35));padding-left:2px;box-sizing:border-box;}',
+      '[data-dws-rel-list="1"] [data-dws-relation-child="1"]{padding-left:calc(var(--dws-rel-depth,0) * 14px);box-sizing:border-box;}',
+      /* collapsing a workspace in the sidebar also hides its logical sub-workspaces */
+      '[data-dws-rel-list="1"] [data-dws-relation-hidden="1"]{display:none!important;}',
+      /* one main workspace plus its sub-workspaces share a single painted region */
+      '[data-dws-rel-list="1"] [data-dws-rel-family="1"]{background-color:var(--dws-family-bg,transparent)!important;',
+      'box-shadow:inset 3px 0 0 0 var(--dws-family-line,transparent);}',
+      '[data-dws-rel-list="1"] [data-dws-rel-family-continued="1"]{margin-top:0!important;}',
+      '[data-dws-rel-list="1"] [data-dws-rel-family-start="1"]{border-top-left-radius:12px;border-top-right-radius:12px;}',
+      '[data-dws-rel-list="1"] [data-dws-rel-family-end="1"]{border-bottom-left-radius:12px;border-bottom-right-radius:12px;}',
+      /* drag targets: middle = become a child, top/bottom edge = sibling before/after */
+      '[data-dws-rel-list="1"] [data-dws-drop="into"]{outline:2px solid var(--dws-family-line,currentColor);outline-offset:-2px;border-radius:10px;}',
+      '[data-dws-rel-list="1"] [data-dws-drop="before"]{box-shadow:inset 0 3px 0 0 currentColor;}',
+      '[data-dws-rel-list="1"] [data-dws-drop="after"]{box-shadow:inset 0 -3px 0 0 currentColor;}',
       '.dws-card:focus{outline:none;}',
       '@media (max-width:380px){',
       '.dws-cells{grid-template-columns:repeat(8,1fr);}',
@@ -813,7 +851,26 @@ window.__ModuleLoader__.load({
         return {}
       }
     }
+    function readRelationOrders() {
+      try {
+        const parsed = JSON.parse(window.localStorage.getItem(RELATION_ORDER_KEY) || '{}')
+        const raw = parsed !== null && typeof parsed === 'object' && parsed.orders !== null && typeof parsed.orders === 'object' ? parsed.orders : {}
+        const orders = {}
+        for (const key of Object.keys(raw)) {
+          if (!Array.isArray(raw[key])) continue
+          const list = []
+          for (const id of raw[key]) {
+            if (typeof id === 'string' && id !== '' && !list.includes(id)) list.push(id)
+          }
+          if (list.length > 0) orders[key] = list
+        }
+        return orders
+      } catch (error) {
+        return {}
+      }
+    }
     let relationParents = readRelationParents()
+    let relationOrders = readRelationOrders()
     let dialog = null
     function persistRelationParents(next) {
       try {
@@ -831,6 +888,104 @@ window.__ModuleLoader__.load({
       const next = relationPlanFor(relationParents, workspaceItems(), sourceId, targetId, detach)
       persistRelationParents(next)
       return next
+    }
+    function persistRelationOrders(next) {
+      try {
+        window.localStorage.setItem(RELATION_ORDER_KEY, JSON.stringify({ version: 1, orders: next }))
+      } catch (error) {
+        const failure = relationFailure('E_STORAGE')
+        failure.cause = error
+        throw failure
+      }
+      relationOrders = next
+      notify()
+      scheduleSync()
+    }
+    function relationSiblingList(forest, parentKey, orders) {
+      const parent = parentKey === '' ? null : forest.map.get(parentKey) || null
+      const base = parent === null ? forest.roots : parent.children
+      const allowed = new Set(base.map(node => node.id))
+      const list = []
+      const stored = orders !== null && typeof orders === 'object' && Array.isArray(orders[parentKey]) ? orders[parentKey] : []
+      for (const id of stored) {
+        if (allowed.has(id) && !list.includes(id)) list.push(id)
+      }
+      for (const node of base) {
+        if (!list.includes(node.id)) list.push(node.id)
+      }
+      return list
+    }
+    /* Drag a workspace onto another one:
+     *   into   -> it becomes a logical child of the target (appended last)
+     *   before -> sibling directly above the target, under the target's parent
+     *   after  -> sibling directly below the target, under the target's parent
+     * Only logical links and sibling order change: no folder is moved and the
+     * DSH workspace records stay untouched. */
+    function relationDragPlan(workspaces, rawParents, orders, sourceId, targetId, zone) {
+      if (zone !== 'into' && zone !== 'before' && zone !== 'after') return { ok: false, code: 'E_ZONE' }
+      const items = uniqueWorkspaceItems(workspaces)
+      const forest = relationForestOf(items, rawParents, false)
+      if (!forest.map.has(sourceId)) return { ok: false, code: 'E_SOURCE_MISSING' }
+      if (!forest.map.has(targetId)) return { ok: false, code: 'E_TARGET_MISSING' }
+      if (sourceId === targetId) return { ok: false, code: 'E_SELF' }
+      const descendants = relationDescendantIds(forest.effectiveParents, sourceId)
+      if (descendants.has(targetId)) return { ok: false, code: 'E_DESCENDANT' }
+      const currentOrders = orders !== null && typeof orders === 'object' ? orders : {}
+      const nextOrders = {}
+      for (const key of Object.keys(currentOrders)) {
+        if (!Array.isArray(currentOrders[key])) continue
+        const list = currentOrders[key].filter(id => typeof id === 'string' && id !== '' && id !== sourceId)
+        if (list.length > 0) nextOrders[key] = list
+      }
+      const nextParents = { ...forest.customParents }
+      const nativeForest = workspaceTreeOf(items, false)
+      const nativeParent = nativeForest.map.has(sourceId) ? nativeForest.map.get(sourceId).parent : null
+      const putUnder = (parentId) => {
+        if (parentId === null) {
+          // Root level: a native child needs an explicit null override so it
+          // does not fall back under its folder parent; a native root needs none.
+          if (nativeParent !== null) nextParents[sourceId] = null
+          else delete nextParents[sourceId]
+        } else {
+          nextParents[sourceId] = parentId
+        }
+      }
+      if (zone === 'into') {
+        putUnder(targetId)
+        const list = relationSiblingList(forest, targetId, currentOrders).filter(id => id !== sourceId)
+        list.push(sourceId)
+        nextOrders[targetId] = list
+        return { ok: true, parents: nextParents, orders: nextOrders, parentId: targetId }
+      }
+      const targetParent = Object.prototype.hasOwnProperty.call(forest.effectiveParents, targetId) ? forest.effectiveParents[targetId] : null
+      if (targetParent !== null) {
+        if (descendants.has(targetParent)) return { ok: false, code: 'E_DESCENDANT' }
+      }
+      putUnder(targetParent)
+      const parentKey = targetParent === null ? '' : targetParent
+      const list = relationSiblingList(forest, parentKey, currentOrders).filter(id => id !== sourceId)
+      const at = list.indexOf(targetId)
+      if (at < 0) return { ok: false, code: 'E_TARGET_MISSING' }
+      list.splice(zone === 'before' ? at : at + 1, 0, sourceId)
+      nextOrders[parentKey] = list
+      return { ok: true, parents: nextParents, orders: nextOrders, parentId: targetParent }
+    }
+    function persistRelationDrag(nextParents, nextOrders) {
+      // Order is written first so a failed parent write can never leave an
+      // in-memory half state pretending to be persisted.
+      try {
+        window.localStorage.setItem(RELATION_ORDER_KEY, JSON.stringify({ version: 1, orders: nextOrders }))
+        window.localStorage.setItem(RELATION_KEY, JSON.stringify({ version: 1, parents: nextParents }))
+      } catch (error) {
+        const failure = relationFailure('E_STORAGE')
+        failure.cause = error
+        throw failure
+      }
+      relationOrders = nextOrders
+      relationParents = nextParents
+      notify()
+      scheduleSync()
+      return { parents: nextParents, orders: nextOrders }
     }
     let dialogBusy = false
     let translate = key => key
@@ -1155,6 +1310,13 @@ window.__ModuleLoader__.load({
       if (typeof color !== 'string' || color.charAt(0) !== '#') return 'transparent'
       return 'color-mix(in srgb, ' + color + ' ' + (active ? 55 : 38) + '%, transparent)'
     }
+    /* One main workspace plus its sub-workspaces is painted as a single region:
+     * a faint wash of the main workspace's colour behind the whole family. */
+    function familyBgOf(color) {
+      if (typeof color !== 'string' || color.charAt(0) !== '#') return 'transparent'
+      const weight = isDarkTheme() ? 15 : 10
+      return 'color-mix(in srgb, ' + color + ' ' + weight + '%, transparent)'
+    }
     function selectOf(color) {
       if (typeof color !== 'string' || color.charAt(0) !== '#') return 'transparent'
       return 'color-mix(in srgb, ' + color + ' ' + (isDarkTheme() ? 30 : 22) + '%, transparent)'
@@ -1164,8 +1326,15 @@ window.__ModuleLoader__.load({
       dropAttr(section, 'data-dws-relation-parent')
       dropAttr(section, 'data-dws-relation-depth')
       dropAttr(section, 'data-dws-relation-child')
+      dropAttr(section, 'data-dws-relation-hidden')
+      dropAttr(section, 'data-dws-rel-family')
+      dropAttr(section, 'data-dws-rel-family-start')
+      dropAttr(section, 'data-dws-rel-family-end')
+      dropAttr(section, 'data-dws-rel-family-continued')
       if (section.style.getPropertyValue('--dws-rel-line') !== '') section.style.removeProperty('--dws-rel-line')
       if (section.style.getPropertyValue('--dws-rel-depth') !== '') section.style.removeProperty('--dws-rel-depth')
+      if (section.style.getPropertyValue('--dws-family-bg') !== '') section.style.removeProperty('--dws-family-bg')
+      if (section.style.getPropertyValue('--dws-family-line') !== '') section.style.removeProperty('--dws-family-line')
       if (section.style.order !== '') section.style.order = ''
     }
     function syncRelationLayout(sections) {
@@ -1181,24 +1350,78 @@ window.__ModuleLoader__.load({
         dropAttr(stale, 'data-dws-rel-flatten')
       }
       const items = workspaceItems()
-      const forest = relationForestOf(items, relationParents, false)
-      if (Object.keys(forest.customParents).length === 0 || known.size === 0) return
+      const forest = relationForestOf(items, relationParents, false, relationOrders)
+      const hasRelations = Object.keys(forest.customParents).length > 0
+      const hasOrders = Object.keys(relationOrders).some(key => Array.isArray(relationOrders[key])
+        && relationOrders[key].some(id => forest.map.has(id)))
+      if ((!hasRelations && !hasOrders) || known.size === 0) return
+      /* Collapsing a workspace in the sidebar hides its logical descendants:
+       * the sub-workspaces are painted by this plugin, so the native tree alone
+       * would leave them on screen underneath a collapsed parent. */
+      /* Only workspaces that natively own sub-workspaces start out expanded;
+       * a leaf row reports aria-expanded="false" merely because its folder
+       * icon is closed, and clicking it "expands" that icon rather than
+       * folding content. Treating a leaf as collapsed would hide logical
+       * children the moment a leaf workspace gains them. */
+      const nativeParents = new Set()
+      for (const node of workspaceTreeOf(items, false).map.values()) {
+        if (typeof node.parent === 'string' && node.parent !== '') nativeParents.add(node.parent)
+      }
+      const collapsed = new Set()
+      for (const [id, section] of known) {
+        if (!nativeParents.has(id)) continue
+        const head = groupHead(section)
+        if (head !== null && head.row.getAttribute('aria-expanded') === 'false') collapsed.add(id)
+      }
+      const hidden = new Set()
+      if (collapsed.size > 0) {
+        for (const id of known.keys()) {
+          const seen = new Set()
+          let cursor = Object.prototype.hasOwnProperty.call(forest.effectiveParents, id) ? forest.effectiveParents[id] : null
+          while (typeof cursor === 'string' && cursor !== '' && !seen.has(cursor)) {
+            seen.add(cursor)
+            if (collapsed.has(cursor)) {
+              hidden.add(id)
+              break
+            }
+            cursor = Object.prototype.hasOwnProperty.call(forest.effectiveParents, cursor) ? forest.effectiveParents[cursor] : null
+          }
+        }
+      }
       const domRank = new Map()
       for (let index = 0; index < sections.length; index += 1) {
         const head = groupHead(sections[index])
         if (head !== null && !domRank.has(head.workspaceId)) domRank.set(head.workspaceId, index)
       }
       const rank = id => domRank.has(id) ? domRank.get(id) : sections.length + forest.order.findIndex(item => item.workspaceId === id)
+      const byPositionThenDom = parentKey => {
+        const list = Array.isArray(relationOrders[parentKey]) ? relationOrders[parentKey] : []
+        const position = id => {
+          const index = list.indexOf(id)
+          return index < 0 ? Number.MAX_SAFE_INTEGER : index
+        }
+        return (a, b) => {
+          const left = position(a.id)
+          const right = position(b.id)
+          if (left !== right) return left - right
+          return rank(a.id) - rank(b.id)
+        }
+      }
       const ordered = []
       const walk = (node, depth) => {
         ordered.push({ node, depth })
-        const children = node.children.slice().sort((a, b) => rank(a.id) - rank(b.id))
+        const children = node.children.slice().sort(byPositionThenDom(node.id))
         for (const child of children) walk(child, depth + 1)
       }
-      const roots = forest.roots.slice().sort((a, b) => rank(a.id) - rank(b.id))
+      const roots = forest.roots.slice().sort(byPositionThenDom(''))
       for (const root of roots) walk(root, 0)
+      const visible = ordered.filter(entry => known.has(entry.node.id) && !hidden.has(entry.node.id))
+      for (const id of hidden) {
+        const section = known.get(id)
+        if (section !== undefined) setAttr(section, 'data-dws-relation-hidden', '1')
+      }
       let ordinal = 0
-      for (const { node, depth } of ordered) {
+      for (const { node, depth } of visible) {
         const section = known.get(node.id)
         if (section === undefined) continue
         ordinal += 1
@@ -1213,6 +1436,43 @@ window.__ModuleLoader__.load({
         }
         const value = String(ordinal)
         if (section.style.order !== value) section.style.order = value
+      }
+      /* A main workspace with visible sub-workspaces becomes a family region:
+       * every member shares the root's colour wash and left accent, glued
+       * together without gaps. A root without visible members stays plain. */
+      const familyRootOf = node => {
+        const seen = new Set()
+        let cursor = node
+        while (cursor.parent !== null && typeof cursor.parent === 'string' && !seen.has(cursor.parent)) {
+          seen.add(cursor.parent)
+          const parentNode = forest.map.get(cursor.parent)
+          if (parentNode === undefined) break
+          cursor = parentNode
+        }
+        return cursor.id
+      }
+      const groups = new Map()
+      for (const entry of visible) {
+        const rootId = familyRootOf(entry.node)
+        if (!known.has(rootId) || hidden.has(rootId)) continue
+        if (!groups.has(rootId)) groups.set(rootId, [])
+        groups.get(rootId).push(entry.node.id)
+      }
+      for (const [rootId, ids] of groups) {
+        if (ids.length < 2) continue
+        const color = effectiveEntry(rootId).color
+        const bg = familyBgOf(color)
+        const line = lineOf(color, true)
+        for (let index = 0; index < ids.length; index += 1) {
+          const section = known.get(ids[index])
+          if (section === undefined) continue
+          setAttr(section, 'data-dws-rel-family', '1')
+          if (index === 0) setAttr(section, 'data-dws-rel-family-start', '1')
+          if (index > 0) setAttr(section, 'data-dws-rel-family-continued', '1')
+          if (index === ids.length - 1) setAttr(section, 'data-dws-rel-family-end', '1')
+          if (section.style.getPropertyValue('--dws-family-bg') !== bg) section.style.setProperty('--dws-family-bg', bg)
+          if (section.style.getPropertyValue('--dws-family-line') !== line) section.style.setProperty('--dws-family-line', line)
+        }
       }
       const pivot = sections.length > 0 ? sections[0] : null
       if (pivot === null || pivot.parentElement === null) return
@@ -3384,14 +3644,97 @@ window.__ModuleLoader__.load({
         childList: true,
         subtree: true,
         attributes: true,
-        attributeFilter: ['class', 'data-row-key', 'style', 'aria-selected'],
+        attributeFilter: ['class', 'data-row-key', 'style', 'aria-selected', 'aria-expanded'],
       })
       return observer
+    }
+
+    /* ---------------------------------------------------- drag between workspaces */
+    let relationDrag = null
+    const dropMarkers = new Set()
+    function clearDropMarkers() {
+      for (const section of dropMarkers) dropAttr(section, 'data-dws-drop')
+      dropMarkers.clear()
+    }
+    function dropSectionOf(target) {
+      if (target === null || target === undefined || typeof target.closest !== 'function') return null
+      const row = target.closest('[data-row-key]')
+      if (row === null) return null
+      const workspaceId = rowWorkspaceId(row)
+      if (workspaceId === null) return null
+      const section = row.closest('div[class*="' + GROUP_CLASS + '"]')
+      if (section === null) return null
+      const head = groupHead(section)
+      if (head === null || head.row !== row) return null
+      return { workspaceId, row, section }
+    }
+    function relationDragIntent(event) {
+      if (relationDrag === null) return null
+      const hit = dropSectionOf(event.target)
+      if (hit === null || hit.workspaceId === relationDrag.sourceId) return null
+      const items = workspaceItems()
+      const forest = relationForestOf(items, relationParents, false)
+      if (relationDescendantIds(forest.effectiveParents, relationDrag.sourceId).has(hit.workspaceId)) return null
+      const rect = hit.row.getBoundingClientRect()
+      const height = rect.height > 0 ? rect.height : 1
+      const ratio = (event.clientY - rect.top) / height
+      // Top edge = sibling above, bottom edge = sibling below, middle = child.
+      const zone = ratio < 0.25 ? 'before' : (ratio > 0.75 ? 'after' : 'into')
+      const plan = relationDragPlan(items, relationParents, relationOrders, relationDrag.sourceId, hit.workspaceId, zone)
+      if (!plan.ok) return null
+      return { hit, zone, plan }
+    }
+    function onRelationDragStart(event) {
+      relationDrag = null
+      clearDropMarkers()
+      const hit = dropSectionOf(event.target)
+      if (hit === null) return
+      relationDrag = { sourceId: hit.workspaceId }
+    }
+    function onRelationDragOver(event) {
+      if (relationDrag === null) return
+      // One of our workspace rows is being dragged: this plugin decides the
+      // drop, the native same-parent reorder must not also act on it.
+      event.stopPropagation()
+      const intent = relationDragIntent(event)
+      clearDropMarkers()
+      if (intent === null) {
+        if (event.dataTransfer) {
+          try { event.dataTransfer.dropEffect = 'none' } catch (error) { /* readonly */ }
+        }
+        return
+      }
+      event.preventDefault()
+      if (event.dataTransfer) {
+        try { event.dataTransfer.dropEffect = 'move' } catch (error) { /* readonly */ }
+      }
+      setAttr(intent.hit.section, 'data-dws-drop', intent.zone)
+      dropMarkers.add(intent.hit.section)
+    }
+    function onRelationDrop(event) {
+      if (relationDrag === null) return
+      event.stopPropagation()
+      const intent = relationDragIntent(event)
+      clearDropMarkers()
+      relationDrag = null
+      if (intent === null) return
+      event.preventDefault()
+      try {
+        persistRelationDrag(intent.plan.parents, intent.plan.orders)
+      } catch (error) {
+        warn(error, 'drag workspace')
+      }
+    }
+    function onRelationDragEnd() {
+      relationDrag = null
+      clearDropMarkers()
     }
 
     function teardownDom() {
       closeSwitcher(false)
       stopFollowFireworks()
+      relationDrag = null
+      clearDropMarkers()
       if (syncFrame !== 0) {
         window.cancelAnimationFrame(syncFrame)
         syncFrame = 0
@@ -4019,6 +4362,10 @@ window.__ModuleLoader__.load({
           openDialog({ workspaceId, displayTitle: title === null ? undefined : title.textContent })
         }
         document.addEventListener('click', onClick, true)
+        document.addEventListener('dragstart', onRelationDragStart, true)
+        document.addEventListener('dragover', onRelationDragOver, true)
+        document.addEventListener('drop', onRelationDrop, true)
+        document.addEventListener('dragend', onRelationDragEnd, true)
         const onFollowColorInput = (event) => {
           const target = event.target
           if (target === null || target === undefined || typeof target.matches !== 'function') return
@@ -4095,6 +4442,10 @@ window.__ModuleLoader__.load({
         watchStore(workspaceService !== null && workspaceService !== undefined ? workspaceService.list : null, 'watch workspaces')
         return () => {
           document.removeEventListener('click', onClick, true)
+          document.removeEventListener('dragstart', onRelationDragStart, true)
+          document.removeEventListener('dragover', onRelationDragOver, true)
+          document.removeEventListener('drop', onRelationDrop, true)
+          document.removeEventListener('dragend', onRelationDragEnd, true)
           document.removeEventListener('input', onFollowColorInput, true)
           document.removeEventListener('change', onFollowColorInput, true)
           document.removeEventListener('keydown', onKeyDown, true)

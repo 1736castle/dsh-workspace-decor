@@ -41,20 +41,29 @@ DSH 0.3 把 `uiSession.sessionStatus` 拆成单独的受追踪服务。`client.j
 
 在项目对话框里新建、重命名、移除子工作区是 DSH 自带的工作区管理能力，会在真实工作区目录下操作真实子文件夹。它与“移动到其他工作区”不同：后者是 0.12.0 新增的**逻辑关系表**，不调用任何目录操作，也不改写注册表。界面文案分别标明这两种操作。
 
+## 折叠联动、拖拽关系与同区域样式
+
+- **折叠联动**：`syncRelationLayout` 读取每个工作区标题行的 `aria-expanded`，但只把「原生就有子工作区」的工作区当作可收起父级（由 `workspaceTreeOf(items, false)` 的 `parent` 关系求出集合）；它收起时（`aria-expanded="false"`），在逻辑森林里的所有后代区块都会加上 `data-dws-relation-hidden="1"`（`display:none`），重新展开即清除。叶子工作区没有原生子行，宿主默认给它的 `aria-expanded="false"` 只表示文件夹图标收着，点它也是“展开图标”而不是折叠内容，所以不能据此隐藏逻辑子工作区。MutationObserver 的属性过滤已加入 `aria-expanded`，宿主切换展开状态后会自动重算，不需要刷新。原生面板折叠时只移除自己的原生子行，插件的逻辑子区块仍留在 DOM 里，所以要由插件自己隐藏。
+- **拖拽**：在 document 的捕获阶段接管 `dragstart` / `dragover` / `drop` / `dragend`（宿主 React 事件在根节点冒泡阶段触发，捕获阶段 `stopPropagation` 就能阻止原生同父重排同时生效）。只有侧栏工作区的标题行可作为源或目标。按指针在目标标题行高度里的位置分区：上 25% 为 `before`，下 25% 为 `after`，中间 50% 为 `into`。目标区块加 `data-dws-drop="before|after|into"` 作为落点提示。源是目标自身或其后代时无落点。
+- **纯逻辑计划**：`relationDragPlan(workspaces, rawParents, orders, sourceId, targetId, zone)` 返回 `{ok, parents, orders, parentId}`，不改任何工作区记录。`into` 把源挂到目标下并追加到目标子列表末尾；`before/after` 把源挂到目标的同一父级并插到目标前/后。目标在根层时，源若原本是原生子工作区会写显式 `null` 根覆盖，原本就是根则删除自定义项。成环、自指、后代及非法区域分别返回 `E_DESCENDANT` / `E_SELF` / `E_ZONE` 等。
+- **兄弟顺序表**：键 `dsh-workspace-decor.relation-order.v1`，值 `{"version":1,"orders":{"<父id或空串根级>":["<子id>", ...]}}`。`relationForestOf` 增加第 4 个可选参数 `orders`：不按标题排序时，兄弟先按表内下标排，表外成员保持原生列表顺序排在后面。`syncRelationLayout` 的排序是“表内下标 → DOM 顺序 → 原生顺序”，所以跨原生父级的 `after` 也能落到正确的可见位置。`autoSortWorkspaces`（按标题排序）会清空顺序表，避免旧的手动顺序盖过显式排序。对话框的“移动到其他工作区”仍只写关系表，不碰顺序表。
+- **同区域样式**：侧栏最外层公共容器标记 `data-dws-rel-list="1"` 后作为 flex 列。`syncRelationLayout` 计算每个可见节点的逻辑根，把同一个根下的可见成员分组；组内成员 ≥2 才加 `data-dws-rel-family="1"`，第一个加 `start`、最后一个加 `end`、其余加 `continued`，并写入 `--dws-family-bg`（根工作区颜色的淡混合，暗色 15%、亮色 10%）与 `--dws-family-line`（根的引导线色）。样式上：同一片底色 + 3px 左色条，`continued` 去掉区块间 4px 间隙，首尾加 12px 圆角，子级只做 `padding-left` 缩进不再另画边线。没有可见子工作区的主工作区（包括全部收起后）不加这些属性，保持普通 `data-dws-group` 样式。
+- **写入顺序**：`persistRelationDrag` 先写顺序键再写关系键，两者都成功后才替换内存里的 `relationOrders` / `relationParents` 并通知重排；任何一次写入异常都报 `E_STORAGE`。对话框的 `persistRelationParents` 保持原样（单次写关系键）。
+
 ## 诊断
 
-`dsh-workspace-decor.v1.diagnostics` 记录着色工作区数、会话组数、徽标挂载、当前自定义关系数量与关系边。真实 DSH 验证时可在浏览器控制台读取它；还可以在 DOM 上核对 `data-dws-relation-depth`、`data-dws-relation-parent`、`data-dws-relation-child` 和对应缩进/引导线。关系写入失败会在对话框中显示原因，原表仍可读。
+`dsh-workspace-decor.v1.diagnostics` 记录着色工作区数、会话组数、徽标挂载、当前自定义关系数量与关系边。真实 DSH 验证时可在浏览器控制台读取它；还可以在 DOM 上核对 `data-dws-relation-depth`、`data-dws-relation-parent`、`data-dws-relation-child`、`data-dws-relation-hidden`、`data-dws-rel-family` / `start` / `end` / `continued` 和 `data-dws-drop`。关系写入失败会在对话框中显示原因，原表仍可读。
 
 ## 测试与打包
 
 - `npm run check:client-id`：包名、`cordis.patch.yml` 插入名和 `client.js` 注册 id 一致。
 - `npm run check:compat`：客户端依赖、关系表实现、打包文件清单、宿主端无文件操作、旧移动引擎和测试已移除。
-- `npm run test:move`：运行 `test/relation.test.mjs` 与 `test/relation-ui.test.mjs`。覆盖森林解析、自指/后代/同父拒绝、原生嵌套与显式根覆盖、持久化、坏存储和写入异常回滚、默认工作区本地化及对话框交互。
+- `npm run test:move`：运行 `test/relation.test.mjs` 与 `test/relation-ui.test.mjs`。覆盖森林解析、自指/后代/同父拒绝、原生嵌套与显式根覆盖、持久化、坏存储和写入异常回滚、默认工作区本地化、对话框交互，以及拖拽计划（成子级/同级/根覆盖/成环拒绝/连续拖拽）、兄弟顺序持久化、折叠隐藏与恢复、叶子逻辑父不误折叠、同区域分组标记。
 - 插件没有运行时依赖，浏览器代码已预构建；升级关系逻辑只需替换 bundle 并刷新 DSH 网页。
 
 ## 卸载
 
-在 DSH 插件管理中停用或卸载 `dsh-workspace-decor`。本机浏览器键 `dsh-workspace-decor.v1`、`dsh-workspace-decor.v1.follow.colors`、`dsh-workspace-decor.relations.v1` 和诊断键可按需保留或清除。卸载不会删除、移动或重命名任何工作区文件夹，也不会修改 DSH 登记表。
+在 DSH 插件管理中停用或卸载 `dsh-workspace-decor`。本机浏览器键 `dsh-workspace-decor.v1`、`dsh-workspace-decor.v1.follow.colors`、`dsh-workspace-decor.relations.v1`、`dsh-workspace-decor.relation-order.v1` 和诊断键可按需保留或清除。卸载不会删除、移动或重命名任何工作区文件夹，也不会修改 DSH 登记表。
 
 ## 许可
 

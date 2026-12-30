@@ -10,6 +10,8 @@ const injected = source.replace(
         relationForestOf, relationDescendantIds, relationCandidateInfo, relationPlanFor, relationTrailText, relationWorkspaceTitle,
         relationErrorText, readRelationParents, effectiveEntry, parentWorkspaceIdOf, childNameKey,
         moveWorkspaceRelation, persistRelationParents, syncRelationLayout, RelationCard,
+        relationDragPlan, persistRelationDrag, persistRelationOrders, readRelationOrders,
+        getRelationOrders: () => relationOrders, RELATION_ORDER_KEY,
         getRelationParents: () => relationParents,
         setTestRuntime: value => { runtime = value },
         setTestTranslator: value => { translate = value },
@@ -318,4 +320,336 @@ test('built-in default workspace uses the localized name in relation trails and 
   api.setTestTranslator(english)
   assert.equal(api.relationWorkspaceTitle(api.relationCandidateInfo(items, {}, '01').candidates[0]), 'Default workspace')
   assert.equal(api.relationTrailText(items, { 'b7fd2d1c-ee08-46ab-9d15-82d1a8d1a15f': '01' }, 'b7fd2d1c-ee08-46ab-9d15-82d1a8d1a15f'), '01-DSH插件 › Default workspace')
+})
+
+/* ------------------------------------------------ logical sub-workspaces: drag & order */
+
+const ORDER_KEY = 'dsh-workspace-decor.relation-order.v1'
+
+function forestIds(api, items, parents, orders) {
+  return ids(api.relationForestOf(items, parents, false, orders).order)
+}
+
+test('dropping onto a workspace makes it a child and appends it after existing children', () => {
+  const { api } = load()
+  const items = flatFixture()
+  const snapshot = JSON.stringify(items)
+  const plan = api.relationDragPlan(items, {}, {}, 'elsewhere', 'src', 'into')
+  assert.equal(plan.ok, true)
+  assert.equal(plan.parentId, 'src')
+  assert.deepEqual(plan.parents, { elsewhere: 'src' })
+  assert.deepEqual(plan.orders, { src: ['child', 'elsewhere'] })
+  assert.equal(JSON.stringify(items), snapshot, 'drag plans never mutate workspace records')
+  // the moved workspace brings its descendants with it
+  const next = api.relationForestOf(items, plan.parents, false, plan.orders)
+  assert.deepEqual(next.map.get('src').children.map(node => node.id), ['child', 'elsewhere'])
+  assert.equal(next.map.get('child').parent, 'src')
+})
+
+test('dropping below a target puts the source after it under the same logical parent', () => {
+  const { api } = load()
+  const items = flatFixture()
+  const native = api.relationForestOf(items, {}, false)
+  // "deep" is a native child of "sibling", which is itself under "work".
+  assert.equal(native.map.get('deep').parent, 'sibling')
+  const plan = api.relationDragPlan(items, {}, {}, 'elsewhere', 'deep', 'after')
+  assert.equal(plan.ok, true)
+  assert.equal(plan.parentId, 'sibling')
+  assert.deepEqual(plan.parents, { elsewhere: 'sibling' })
+  assert.deepEqual(plan.orders, { sibling: ['deep', 'elsewhere'] })
+  assert.deepEqual(api.relationForestOf(items, plan.parents, false, plan.orders).map.get('sibling').children.map(n => n.id), ['deep', 'elsewhere'])
+})
+
+test('dropping above or below a root-level workspace keeps both at the root in the requested order', () => {
+  const { api } = load()
+  const items = flatFixture()
+  const above = api.relationDragPlan(items, {}, {}, 'elsewhere', 'work', 'before')
+  assert.equal(above.ok, true)
+  assert.equal(above.parentId, null)
+  assert.deepEqual(above.parents, {})
+  assert.deepEqual(above.orders, { '': ['elsewhere', 'work'] })
+  assert.deepEqual(forestIds(api, items, above.parents, above.orders), ['elsewhere', 'work', 'src', 'child', 'grand', 'sibling', 'deep'])
+  const below = api.relationDragPlan(items, {}, {}, 'elsewhere', 'work', 'after')
+  assert.equal(below.ok, true)
+  assert.deepEqual(below.orders, { '': ['work', 'elsewhere'] })
+  assert.deepEqual(forestIds(api, items, below.parents, below.orders), ['work', 'src', 'child', 'grand', 'sibling', 'deep', 'elsewhere'])
+})
+
+test('a natively nested workspace dropped at root level gets an explicit root override', () => {
+  const { api } = load()
+  const items = flatFixture()
+  const plan = api.relationDragPlan(items, {}, {}, 'deep', 'elsewhere', 'before')
+  assert.equal(plan.ok, true)
+  assert.deepEqual(plan.parents, { deep: null })
+  assert.deepEqual(plan.orders, { '': ['work', 'deep', 'elsewhere'] })
+  const next = api.relationForestOf(items, plan.parents, false, plan.orders)
+  assert.equal(next.map.get('deep').parent, null)
+  assert.deepEqual(next.roots.map(node => node.id), ['work', 'deep', 'elsewhere'])
+})
+
+test('dragging into itself, a descendant, or a self-descendant sibling is rejected', () => {
+  const { api } = load()
+  const items = flatFixture()
+  assert.equal(api.relationDragPlan(items, {}, {}, 'src', 'src', 'into').code, 'E_SELF')
+  assert.equal(api.relationDragPlan(items, {}, {}, 'src', 'child', 'into').code, 'E_DESCENDANT')
+  assert.equal(api.relationDragPlan(items, {}, {}, 'src', 'grand', 'after').code, 'E_DESCENDANT')
+  // "deep" sits under "sibling" under "work": dropping "work" below "deep"
+  // would make work a child of its own descendant.
+  assert.equal(api.relationDragPlan(items, {}, {}, 'work', 'deep', 'after').code, 'E_DESCENDANT')
+  assert.equal(api.relationDragPlan(items, {}, {}, 'src', 'grand', 'below').code, 'E_ZONE')
+  assert.equal(api.relationDragPlan(items, {}, {}, 'missing', 'src', 'into').code, 'E_SOURCE_MISSING')
+})
+
+test('consecutive drags keep exactly one position per workspace and preserve unrelated order lists', () => {
+  const { api } = load()
+  const items = flatFixture()
+  const first = api.relationDragPlan(items, {}, {}, 'elsewhere', 'src', 'into')
+  const second = api.relationDragPlan(items, first.parents, first.orders, 'elsewhere', 'child', 'after')
+  assert.equal(second.ok, true)
+  assert.equal(second.parentId, 'src')
+  assert.deepEqual(second.orders, { src: ['child', 'elsewhere'] })
+  assert.deepEqual(second.parents, { elsewhere: 'src' })
+  // Dropping a root workspace after "work" must leave the stored "src" list alone.
+  const third = api.relationDragPlan(items, first.parents, first.orders, 'sibling', 'work', 'after')
+  assert.equal(third.ok, true)
+  assert.equal(third.parentId, null)
+  assert.deepEqual(third.parents, { elsewhere: 'src', sibling: null })
+  assert.deepEqual(third.orders, { '': ['work', 'sibling'], src: ['child', 'elsewhere'] })
+})
+
+test('sibling order is stored separately from the parent table and survives a reload', () => {
+  const items = flatFixture()
+  const { api, storage } = load()
+  const plan = api.relationDragPlan(items, { src: 'sibling' }, {}, 'elsewhere', 'deep', 'after')
+  const parentSnapshot = storage.getItem(REL)
+  assert.deepEqual(plan.orders, { sibling: ['src', 'deep', 'elsewhere'] })
+  api.persistRelationDrag(plan.parents, plan.orders)
+  assert.deepEqual(api.getRelationParents(), { src: 'sibling', elsewhere: 'sibling' })
+  assert.deepEqual(JSON.parse(storage.getItem(REL)).parents, { src: 'sibling', elsewhere: 'sibling' })
+  assert.notEqual(storage.getItem(REL), parentSnapshot)
+  assert.deepEqual(JSON.parse(storage.getItem(ORDER_KEY)), { version: 1, orders: plan.orders })
+  assert.deepEqual(api.getRelationOrders(), plan.orders)
+  api.setTestRuntime({ ctx: { get(name) { return name === 'workspaces' ? { list: { getSnapshot: () => ({ items }) } } : undefined } } })
+  assert.equal(api.parentWorkspaceIdOf('elsewhere'), 'sibling')
+  const expectedOrder = ['work', 'sibling', 'src', 'child', 'grand', 'deep', 'elsewhere']
+  assert.deepEqual(forestIds(api, items, api.getRelationParents(), api.getRelationOrders()), expectedOrder)
+  const reloaded = load(storage)
+  assert.deepEqual(reloaded.api.getRelationOrders(), plan.orders)
+  assert.deepEqual(reloaded.api.getRelationParents(), plan.parents)
+  assert.deepEqual(forestIds(reloaded.api, items, reloaded.api.getRelationParents(), reloaded.api.getRelationOrders()), expectedOrder)
+})
+
+test('the dialog flow still writes only the parent table; drag orders are left for drag actions', () => {
+  const items = flatFixture()
+  const { api, storage } = load()
+  api.setTestRuntime({ ctx: { get(name) { return name === 'workspaces' ? { list: { getSnapshot: () => ({ items }) } } : undefined } } })
+  api.moveWorkspaceRelation('elsewhere', 'work', false)
+  assert.equal(storage.getItem(ORDER_KEY), null)
+  assert.deepEqual(JSON.parse(storage.getItem(REL)), { version: 1, parents: { elsewhere: 'work' } })
+})
+
+test('relation order storage reads defensively and ignores malformed entries', () => {
+  const { api } = load(new MemoryStorage({
+    [ORDER_KEY]: JSON.stringify({ version: 1, orders: { '': ['a', 'a', 7, ''], work: 'bad', src: ['b'] } }),
+  }))
+  assert.deepEqual(api.getRelationOrders(), { '': ['a'], src: ['b'] })
+  const broken = load(new MemoryStorage({ [ORDER_KEY]: '{not json' }))
+  assert.deepEqual(broken.api.getRelationOrders(), {})
+  const wrongShape = load(new MemoryStorage({ [ORDER_KEY]: JSON.stringify({ version: 1, orders: [] }) }))
+  assert.deepEqual(wrongShape.api.getRelationOrders(), {})
+})
+
+test('a failed storage write during drag reports E_STORAGE and leaves memory unchanged', () => {
+  const items = flatFixture()
+  const { api, storage } = load()
+  const plan = api.relationDragPlan(items, {}, {}, 'elsewhere', 'src', 'into')
+  storage.failWrites = true
+  assert.throws(() => api.persistRelationDrag(plan.parents, plan.orders), error => error.code === 'E_STORAGE' && error.cause instanceof Error)
+  assert.deepEqual(api.getRelationParents(), {})
+  assert.deepEqual(api.getRelationOrders(), {})
+  storage.failWrites = false
+  api.persistRelationDrag(plan.parents, plan.orders)
+  assert.deepEqual(api.getRelationParents(), { elsewhere: 'src' })
+  assert.deepEqual(api.getRelationOrders(), { src: ['child', 'elsewhere'] })
+})
+
+test('forest traversal follows stored sibling order before native DOM order', () => {
+  const { api } = load()
+  const items = flatFixture()
+  const ordered = api.relationForestOf(items, {}, false, { '': ['elsewhere', 'work'], work: ['sibling', 'src'], sibling: ['deep'] })
+  assert.deepEqual(ids(ordered.order), ['elsewhere', 'work', 'sibling', 'deep', 'src', 'child', 'grand'])
+  assert.deepEqual(ordered.roots.map(node => node.id), ['elsewhere', 'work'])
+  // Items absent from an order list keep their original order after listed ones.
+  const partial = api.relationForestOf(items, {}, false, { work: ['sibling'] })
+  assert.deepEqual(partial.map.get('work').children.map(node => node.id), ['sibling', 'src'])
+  // Title sorting ignores stored order.
+  const titled = api.relationForestOf([item('z', 'Zeta', 'C:\\z'), item('a', 'Alpha', 'C:\\a')], {}, true, { '': ['z', 'a'] })
+  assert.deepEqual(ids(titled.order), ['a', 'z'])
+})
+
+/* ------------------------------------------------ layout projection: collapse + family region */
+
+class FakeStyle {
+  constructor() { this.map = new Map(); this.order = '' }
+  setProperty(name, value) { this.map.set(name, String(value)) }
+  getPropertyValue(name) { return this.map.get(name) ?? '' }
+  removeProperty(name) { this.map.delete(name) }
+}
+class FakeNode {
+  constructor(className = '') {
+    this.className = className
+    this.attrs = new Map()
+    this.style = new FakeStyle()
+    this.children = []
+    this.parentElement = null
+    this.kids = new Set()
+  }
+  getAttribute(name) { return this.attrs.has(name) ? this.attrs.get(name) : null }
+  setAttribute(name, value) { this.attrs.set(name, String(value)) }
+  hasAttribute(name) { return this.attrs.has(name) }
+  removeAttribute(name) { this.attrs.delete(name) }
+  matches(selector) {
+    if (selector === '[data-row-key]') return this.attrs.has('data-row-key')
+    const match = /^div\[class\*="([^"]+)"\]$/.exec(selector)
+    if (match !== null) return this.className.includes(match[1])
+    return false
+  }
+  querySelector(selector) {
+    if (this.matches(selector)) return this
+    for (const kid of this.children) {
+      const found = kid.querySelector(selector)
+      if (found !== null && found !== undefined) return found
+    }
+    return null
+  }
+  contains(node) { return node === this || this.kids.has(node) }
+  appendChild(child) { child.parentElement = this; this.children.push(child); this.kids.add(child); return child }
+}
+
+function uuid(n) {
+  const tail = ('000000000000' + n.toString(16)).slice(-12)
+  return '10000000-0000-4000-8000-' + tail
+}
+
+function makeLayout() {
+  const document = {
+    body: new FakeNode('body'),
+    documentElement: new FakeNode('html'),
+    querySelectorAll() { return [] },
+  }
+  const wrapper = new FakeNode('listWrapper')
+  document.body.appendChild(wrapper)
+  const idsByKey = { A: uuid(1), B: uuid(2), C: uuid(3), D: uuid(4), E: uuid(5), F: uuid(6), G: uuid(7) }
+  const rows = new Map()
+  const sections = new Map()
+  const setExpanded = (key, value) => { rows.get(key).setAttribute('aria-expanded', value ? 'true' : 'false') }
+  const add = (key, expanded = true) => {
+    const section = new FakeNode('groupSection_abc')
+    const row = new FakeNode('row_abc')
+    row.setAttribute('data-row-key', 'workspace:' + idsByKey[key])
+    row.setAttribute('aria-expanded', expanded ? 'true' : 'false')
+    row.setAttribute('data-row-key', 'workspace:' + idsByKey[key])
+    section.appendChild(row)
+    wrapper.appendChild(section)
+    rows.set(key, row)
+    sections.set(key, section)
+    return section
+  }
+  return { document, wrapper, idsByKey, rows, sections, setExpanded, add }
+}
+
+test('a collapsed main workspace hides its logical sub-workspaces and restores them when expanded', () => {
+  const layout = makeLayout()
+  globalThis.document = layout.document
+  try {
+    const { api } = load()
+    const items = [
+      item(layout.idsByKey.A, 'Main', 'C:\\main'),
+      item(layout.idsByKey.D, 'Other main', 'D:\\other'),
+      item(layout.idsByKey.E, 'Other child', 'D:\\other\\child'),
+      item(layout.idsByKey.B, 'Sub', 'C:\\main\\sub'),
+      item(layout.idsByKey.C, 'Sub sub', 'C:\\main\\sub\\deep'),
+    ]
+    api.setTestRuntime({ ctx: { get(name) { return name === 'workspaces' ? { list: { getSnapshot: () => ({ items }) } } : undefined } } })
+    // Logical drag: Sub (and its native child Sub sub) moves under Other main, after Other child.
+    const parents = { [layout.idsByKey.B]: layout.idsByKey.D }
+    const orders = { [layout.idsByKey.D]: [layout.idsByKey.E, layout.idsByKey.B, layout.idsByKey.C] }
+    api.persistRelationDrag(parents, orders)
+    for (const key of ['A', 'B', 'C', 'D', 'E']) layout.add(key)
+    const list = ['A', 'B', 'C', 'D', 'E'].map(key => layout.sections.get(key))
+    const attr = (key, name) => layout.sections.get(key).getAttribute(name)
+
+    api.syncRelationLayout(list)
+    assert.equal(layout.wrapper.getAttribute('data-dws-rel-list'), '1')
+    assert.equal(attr('A', 'data-dws-rel-family'), null, 'a lone main workspace stays plain')
+    assert.equal(attr('A', 'data-dws-relation-depth'), '0')
+    for (const key of ['D', 'E', 'B', 'C']) assert.equal(attr(key, 'data-dws-rel-family'), '1', key + ' belongs to the family region')
+    assert.equal(attr('D', 'data-dws-rel-family-start'), '1')
+    assert.equal(attr('C', 'data-dws-rel-family-end'), '1')
+    assert.equal(attr('E', 'data-dws-rel-family-continued'), '1')
+    assert.equal(attr('B', 'data-dws-rel-family-continued'), '1')
+    assert.equal(attr('C', 'data-dws-rel-family-continued'), '1')
+    assert.notEqual(layout.sections.get('D').style.getPropertyValue('--dws-family-bg'), '')
+    assert.notEqual(layout.sections.get('D').style.getPropertyValue('--dws-family-line'), '')
+    // Depth follows the logical tree even though the DOM order is native.
+    assert.equal(attr('C', 'data-dws-relation-child'), '1')
+    assert.equal(attr('C', 'data-dws-relation-parent'), layout.idsByKey.B)
+    assert.equal(attr('B', 'data-dws-relation-parent'), layout.idsByKey.D)
+
+    layout.setExpanded('D', false)
+    api.syncRelationLayout(list)
+    for (const key of ['E', 'B', 'C']) assert.equal(attr(key, 'data-dws-relation-hidden'), '1', key + ' is hidden under collapsed parent')
+    assert.equal(attr('D', 'data-dws-relation-hidden'), null)
+    assert.equal(attr('D', 'data-dws-rel-family'), null, 'collapsed family leaves no region styling behind')
+    assert.equal(attr('D', 'data-dws-rel-family-start'), null)
+    assert.equal(layout.sections.get('D').style.getPropertyValue('--dws-family-bg'), '')
+    assert.equal(attr('A', 'data-dws-relation-hidden'), null)
+
+    layout.setExpanded('D', true)
+    api.syncRelationLayout(list)
+    for (const key of ['E', 'B', 'C']) assert.equal(attr(key, 'data-dws-relation-hidden'), null)
+    assert.equal(attr('D', 'data-dws-rel-family'), '1')
+
+    layout.setExpanded('B', false)
+    api.syncRelationLayout(list)
+    assert.equal(attr('C', 'data-dws-relation-hidden'), '1', 'nested collapse hides its own descendants too')
+    assert.equal(attr('B', 'data-dws-relation-hidden'), null)
+    assert.equal(attr('E', 'data-dws-relation-hidden'), null)
+  } finally {
+    delete globalThis.document
+  }
+})
+
+test('a leaf workspace that only owns logical children is not treated as collapsed', () => {
+  const layout = makeLayout()
+  globalThis.document = layout.document
+  try {
+    const { api } = load()
+    const items = [
+      item(layout.idsByKey.F, 'Leaf main', 'C:\\\\leafmain'),
+      item(layout.idsByKey.G, 'Leaf sub', 'C:\\\\leafsub'),
+    ]
+    api.setTestRuntime({ ctx: { get(name) { return name === 'workspaces' ? { list: { getSnapshot: () => ({ items }) } } : undefined } } })
+    // Leaf main has no native sub-workspace; only a logical child.
+    api.persistRelationDrag({ [layout.idsByKey.G]: layout.idsByKey.F }, { [layout.idsByKey.F]: [layout.idsByKey.G] })
+    for (const key of ['F', 'G']) layout.add(key, false)
+    const list = ['F', 'G'].map(key => layout.sections.get(key))
+    const attr = (key, name) => layout.sections.get(key).getAttribute(name)
+
+    api.syncRelationLayout(list)
+    assert.equal(layout.rows.get('F').getAttribute('aria-expanded'), 'false')
+    assert.equal(attr('G', 'data-dws-relation-hidden'), null, 'logical child stays visible under its leaf parent')
+    assert.equal(attr('F', 'data-dws-rel-family'), '1', 'leaf main and its sub-workspace still share one region')
+    assert.equal(attr('G', 'data-dws-rel-family'), '1')
+
+    // Clicking a leaf flips its folder icon but never means "fold away children".
+    layout.setExpanded('F', true)
+    api.syncRelationLayout(list)
+    assert.equal(attr('G', 'data-dws-relation-hidden'), null)
+    layout.setExpanded('F', false)
+    api.syncRelationLayout(list)
+    assert.equal(attr('G', 'data-dws-relation-hidden'), null)
+  } finally {
+    delete globalThis.document
+  }
 })

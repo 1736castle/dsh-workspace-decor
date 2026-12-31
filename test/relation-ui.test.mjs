@@ -9,11 +9,14 @@ const injected = source.replace(
       __test: {
         relationForestOf, relationDescendantIds, relationCandidateInfo, relationPlanFor, relationTrailText, relationWorkspaceTitle,
         relationErrorText, readRelationParents, effectiveEntry, parentWorkspaceIdOf, childNameKey,
-        moveWorkspaceRelation, persistRelationParents, syncRelationLayout, RelationCard,
+        moveWorkspaceRelation, persistRelationParents, syncRelationLayout, RelationCard, DialogCard, ManagerCard,
+        relationDragPlan, persistRelationDrag, persistRelationOrders, readRelationOrders, Overlay,
+        getRelationOrders: () => relationOrders, RELATION_ORDER_KEY,
         getRelationParents: () => relationParents,
+        getDialog: () => dialog, readWorkspaceOpacity, WORKSPACE_OPACITY_KEY,
         setTestRuntime: value => { runtime = value },
         setTestTranslator: value => { translate = value },
-        en, zh, extraStrings, RELATION_KEY, STORAGE_KEY,
+        en, zh, extraStrings, RELATION_KEY, STORAGE_KEY, CSS,
       },
       inject: [`,
 )
@@ -55,6 +58,8 @@ function makeUi(storage = new MemoryStorage(), items = fixture()) {
     localStorage: storage,
     requestAnimationFrame() { return 1 },
     cancelAnimationFrame() {},
+    setTimeout(callback) { callback(); return 1 },
+    clearTimeout() {},
   }
   new Function('window', injected)(window)
   assert.ok(definition !== null && definition.id === 'dsh-workspace-decor')
@@ -97,6 +102,14 @@ function makeUi(storage = new MemoryStorage(), items = fixture()) {
     render(payload) {
       cursor = 0
       return api.RelationCard({ payload, workspaces: items })
+    },
+    renderDialog(payload) {
+      cursor = 0
+      return api.DialogCard({ payload, workspaces: items })
+    },
+    renderManager(payload) {
+      cursor = 0
+      return api.ManagerCard({ payload, workspaces: items })
     },
   }
 }
@@ -266,4 +279,239 @@ test('root-level detach entry is not offered after the workspace is already expl
   // The pure relation API rejects detach for a workspace that no longer has any parent.
   assert.throws(() => ui.api.moveWorkspaceRelation('src', null, true), error => error && error.code === 'E_NOT_CHILD')
   assert.equal(ui.api.parentWorkspaceIdOf('src'), null)
+})
+
+test('workspace settings are one live preview card with inline bubbles and no child dialogs', () => {
+  const storage = new MemoryStorage({
+    [COLORS]: JSON.stringify({ src: { icon: '🚀', color: '#123456', textColor: '#ABCDEF' } }),
+  })
+  const ui = makeUi(storage)
+  const payload = { workspaceId: 'src', displayTitle: 'Project', path: 'C:\\\\work\\\\proj' }
+  const originalDocument = globalThis.document
+  globalThis.document = { activeElement: null, body: { hasAttribute() { return false } }, documentElement: { hasAttribute() { return false } }, querySelector() { return null }, querySelectorAll() { return [] } }
+  try {
+    let tree = ui.renderDialog(payload)
+    assert.equal(tree.props['data-dws-dialog'], 'appearance')
+    const preview = byAttr(tree, 'data-dws-live-preview', '1')
+    assert.ok(preview !== null, 'the live preview is the card itself')
+    assert.ok(textOf(preview).includes('Project'), 'the title lives in the preview')
+    assert.ok(textOf(preview).includes('#123456'), 'the current colour lives in the preview')
+    assert.ok(textOf(preview).includes('#ABCDEF'), 'the current title text colour lives in the preview')
+    assert.ok(byAttr(tree, 'data-dws-inline-trigger', 'icon') !== null)
+    assert.ok(byAttr(tree, 'data-dws-inline-color', '1') !== null)
+    assert.ok(byAttr(tree, 'data-dws-inline-title', '1') !== null)
+    assert.ok(byAttr(tree, 'data-dws-inline-tools', '1') !== null)
+    assert.equal(byAttr(tree, 'data-dws-inline-bubble', '1'), null, 'all palettes start folded away')
+    assert.equal(byAttr(tree, 'data-dws-icon-grid', '1'), null)
+    assert.equal(byAttr(tree, 'data-dws-color-grid', 'main'), null)
+    assert.equal(byAttr(tree, 'data-dws-color-grid', 'text'), null)
+    assert.equal(byAttr(tree, 'data-dws-open-sub', 'icon-color'), null, 'the old sub-dialog entries are gone')
+    assert.equal(byAttr(tree, 'data-dws-more', '1'), null, 'no native details block or extra disclosure layer')
+    assert.equal(textOf(byAttr(tree, 'data-dws-opacity-value', '1')), '100%')
+    assert.ok(byAttr(tree, 'data-dws-manage-children', '1') !== null, 'sub-workspace management stays one click away')
+    assert.ok(textOf(byAttr(tree, 'data-dws-manage-children', '1')).includes(ui.api.zh['sub.title']))
+    const cssText = String(ui.api.CSS)
+    assert.ok(cssText.includes('.dws-inlineBubble{'))
+    assert.ok(cssText.includes('@keyframes dwsBubbleReveal{'))
+    assert.ok(cssText.includes('.dws-cardHero{'))
+    assert.ok(cssText.includes('.dws-card[data-dws-dialog="appearance"]{width:min(392px,calc(100vw - 32px));min-height:0;}'))
+    assert.ok(cssText.includes('@media (prefers-reduced-motion:reduce){.dws-dialogCard *{animation:none!important;transition:none!important;}}'))
+
+    // Icon button opens a downward bubble in the same card; choosing closes it immediately.
+    click(byAttr(tree, 'data-dws-inline-icon', '1'))
+    tree = ui.renderDialog(payload)
+    assert.equal(byAttr(tree, 'data-dws-inline-panel', 'icon').props['data-dws-inline-bubble'], '1')
+    assert.equal(byAttr(tree, 'data-dws-icon-grid', '1').props.children.length, 24)
+    assert.equal(byAttr(tree, 'data-dws-color-grid', 'main'), null)
+    assert.ok(byAttr(tree, 'data-dws-live-preview', '1') !== null, 'parent preview remains visible while bubble is open')
+    assert.equal((ui.api.getDialog() || {}).mode, undefined, 'opening a bubble never pushes another dialog')
+    const nextIcon = byAttr(tree, 'data-dws-icon-grid', '1').props.children.find(cell => cell.props['aria-pressed'] === 'false')
+    const nextIconValue = textOf(nextIcon)
+    click(nextIcon)
+    tree = ui.renderDialog(payload)
+    assert.equal(ui.api.effectiveEntry('src').icon, nextIconValue)
+    assert.equal(ui.api.effectiveEntry('src').color, '#123456', 'icon choice leaves other fields untouched')
+    assert.equal(byAttr(tree, 'data-dws-inline-bubble', '1'), null, 'choosing an icon folds the bubble away')
+    assert.equal((ui.api.getDialog() || {}).mode, undefined)
+
+    // Colour chip opens the main-colour palette; invalid hex is rejected inline, valid hex applies.
+    click(byAttr(tree, 'data-dws-inline-color', '1'))
+    tree = ui.renderDialog(payload)
+    assert.equal(byAttr(tree, 'data-dws-inline-panel', 'color') !== null, true)
+    assert.equal(byAttr(tree, 'data-dws-color-grid', 'main').props.children.length, 30)
+    assert.equal(byAttr(tree, 'data-dws-icon-grid', '1'), null)
+    let hexInput = elements(tree, node => node.props.className === 'dws-customInput' && typeof node.props.onChange === 'function')[0]
+    hexInput.props.onChange({ target: { value: '#12' } })
+    tree = ui.renderDialog(payload)
+    assert.ok(byAttr(tree, 'data-dws-color-error', '1') !== null)
+    assert.equal(textOf(byAttr(tree, 'data-dws-color-error', '1')), ui.api.zh.colorInvalid)
+    assert.equal(ui.api.effectiveEntry('src').color, '#123456')
+    assert.equal(byAttr(tree, 'data-dws-inline-bubble', '1') !== null, true, 'invalid text keeps the bubble open for correction')
+    hexInput = elements(tree, node => node.props.className === 'dws-customInput' && typeof node.props.onChange === 'function')[0]
+    hexInput.props.onChange({ target: { value: '#112233' } })
+    tree = ui.renderDialog(payload)
+    assert.equal(byAttr(tree, 'data-dws-color-error', '1'), null)
+    assert.equal(ui.api.effectiveEntry('src').color, '#112233')
+    const nextColor = byAttr(tree, 'data-dws-color-grid', 'main').props.children.find(cell => cell.props['aria-pressed'] === 'false')
+    const nextColorValue = nextColor.props.style.background
+    click(nextColor)
+    tree = ui.renderDialog(payload)
+    assert.equal(ui.api.effectiveEntry('src').color, nextColorValue)
+    assert.equal(byAttr(tree, 'data-dws-inline-bubble', '1'), null, 'choosing a colour preset folds the bubble away')
+    assert.ok(textOf(byAttr(tree, 'data-dws-live-preview', '1')).includes(nextColorValue))
+
+    // Clicking the title edits its text colour in place; the default preset closes the bubble.
+    click(byAttr(tree, 'data-dws-inline-title', '1'))
+    tree = ui.renderDialog(payload)
+    assert.equal(byAttr(tree, 'data-dws-inline-panel', 'text') !== null, true)
+    assert.equal(byAttr(tree, 'data-dws-color-grid', 'text').props.children.length, 30)
+    assert.equal(byAttr(tree, 'data-dws-color-grid', 'main'), null)
+    assert.equal(elements(byAttr(tree, 'data-dws-inline-bubble', '1'), node => node.props.className === 'dws-toggle').length, 2, 'text colour still offers parent inheritance')
+    click(byAttr(tree, 'data-dws-text-default', '1'))
+    tree = ui.renderDialog(payload)
+    assert.equal(ui.api.effectiveEntry('src').textColor, null)
+    assert.equal(byAttr(tree, 'data-dws-inline-bubble', '1'), null)
+    click(byAttr(tree, 'data-dws-inline-title', '1'))
+    tree = ui.renderDialog(payload)
+    const nextTextColor = byAttr(tree, 'data-dws-color-grid', 'text').props.children.find(cell => cell.props['aria-pressed'] === 'false')
+    const nextTextValue = nextTextColor.props.style.background
+    click(nextTextColor)
+    tree = ui.renderDialog(payload)
+    assert.equal(ui.api.effectiveEntry('src').textColor, nextTextValue)
+    assert.equal(byAttr(tree, 'data-dws-inline-bubble', '1'), null)
+
+    // Auto colour lives in the same card's tools bubble and closes after applying to this workspace only.
+    click(byAttr(tree, 'data-dws-inline-tools', '1'))
+    tree = ui.renderDialog(payload)
+    assert.equal(byAttr(tree, 'data-dws-inline-panel', 'tools') !== null, true)
+    assert.equal(buttonWithText(tree, ui.api.zh.autoSort), null, 'auto sort was removed')
+    assert.equal(buttonWithText(tree, ui.api.zh.autoColorAll), null, 'global auto colour was removed')
+    const autoColorButton = buttonWithText(tree, ui.api.zh.autoColor)
+    assert.ok(autoColorButton !== null)
+    const colorsBefore = storage.getItem(COLORS)
+    click(autoColorButton)
+    tree = ui.renderDialog(payload)
+    assert.notEqual(storage.getItem(COLORS), colorsBefore, 'auto colour applies immediately without a second confirmation')
+    assert.equal(byAttr(tree, 'data-dws-inline-bubble', '1'), null)
+    assert.equal(byAttr(tree, 'data-dws-confirm-bar', 'auto-color'), null)
+    assert.ok(byAttr(tree, 'data-dws-inline-status', '1') !== null)
+    assert.equal(textOf(byAttr(tree, 'data-dws-inline-status', '1')), ui.api.zh.autoColorDone)
+    const onlyEntry = JSON.parse(storage.getItem(COLORS))
+    assert.deepEqual(Object.keys(onlyEntry), ['src'])
+
+    // The opacity slider writes only this workspace's opacity immediately; reset is immediate too.
+    const slider = byAttr(tree, 'data-dws-opacity-input', '1')
+    slider.props.onChange({ target: { value: '35' } })
+    assert.deepEqual(JSON.parse(storage.getItem(ui.api.WORKSPACE_OPACITY_KEY)), { version: 1, values: { src: 35 } })
+    assert.equal(ui.api.readWorkspaceOpacity('work'), 100, 'another workspace stays fully opaque')
+    tree = ui.renderDialog(payload)
+    assert.equal(byAttr(tree, 'data-dws-opacity-input', '1').props.value, 35)
+    assert.equal(textOf(byAttr(tree, 'data-dws-opacity-value', '1')), '35%')
+    assert.equal(byAttr(tree, 'data-dws-opacity-reset', '1').props.disabled, false)
+    click(byAttr(tree, 'data-dws-opacity-reset', '1'))
+    assert.equal(storage.getItem(ui.api.WORKSPACE_OPACITY_KEY), null, 'opacity reset writes immediately')
+    tree = ui.renderDialog(payload)
+    assert.equal(byAttr(tree, 'data-dws-opacity-input', '1').props.value, 100)
+    assert.equal(byAttr(tree, 'data-dws-opacity-reset', '1').props.disabled, true)
+
+    // Reset restores appearance too, including an explicitly saved opacity, behind a small in-card dialog.
+    byAttr(tree, 'data-dws-opacity-input', '1').props.onChange({ target: { value: '40' } })
+    tree = ui.renderDialog(payload)
+    click(byAttr(tree, 'data-dws-reset', '1'))
+    tree = ui.renderDialog(payload)
+    assert.ok(byAttr(tree, 'data-dws-reset-confirm', '1') !== null, 'reset opens an in-card confirmation dialog')
+    assert.equal(byAttr(tree, 'data-dws-confirm-bar', 'reset'), null)
+    assert.equal(buttonWithText(tree, ui.api.zh.cancel), null, 'the root footer no longer has a Cancel button')
+    assert.notEqual(storage.getItem(COLORS), null, 'opening the confirmation does not wipe appearance')
+    assert.equal(ui.api.readWorkspaceOpacity('src'), 40)
+    click(byAttr(tree, 'data-dws-confirm-cancel', 'reset'))
+    tree = ui.renderDialog(payload)
+    assert.equal(byAttr(tree, 'data-dws-reset-confirm', '1'), null, 'cancel closes the confirmation dialog')
+    assert.notEqual(storage.getItem(COLORS), null)
+    assert.equal(ui.api.readWorkspaceOpacity('src'), 40)
+    click(byAttr(tree, 'data-dws-reset', '1'))
+    tree = ui.renderDialog(payload)
+    click(byAttr(tree, 'data-dws-confirm-ok', 'reset'))
+    tree = ui.renderDialog(payload)
+    assert.deepEqual(JSON.parse(storage.getItem(COLORS) || '{}'), {}, 'confirmed reset clears only the stored appearance entry')
+    assert.equal(storage.getItem(ui.api.WORKSPACE_OPACITY_KEY), null, 'confirmed reset also restores full opacity')
+    assert.equal(ui.api.readWorkspaceOpacity('src'), 100)
+    assert.equal(ui.api.readWorkspaceOpacity('work'), 100)
+  } finally {
+    globalThis.document = originalDocument
+  }
+})
+
+test('the settings entry opens sub-workspace management and returns to settings', () => {
+  const storage = new MemoryStorage({ [REL]: JSON.stringify({ version: 1, parents: { src: 'sibling' } }) })
+  const ui = makeUi(storage)
+  const payload = { workspaceId: 'sibling', displayTitle: 'Other', path: 'C:\\\\work\\\\other' }
+  const originalDocument = globalThis.document
+  globalThis.document = { activeElement: null, querySelector() { return null }, querySelectorAll() { return [] } }
+  try {
+    let tree = ui.renderDialog(payload)
+    const manage = byAttr(tree, 'data-dws-manage-children', '1')
+    assert.ok(textOf(manage).includes(ui.api.zh['sub.title']))
+    assert.ok(textOf(manage).includes('2 ' + ui.api.zh['sub.count']))
+    click(manage)
+    const opened = ui.api.getDialog()
+    assert.equal(opened.mode, 'manage')
+    assert.equal(opened.parentId, 'sibling')
+    assert.equal(opened.originDialog.workspaceId, 'sibling')
+
+    // The manager opened from settings lists the logical child and can go back.
+    tree = ui.renderManager(opened)
+    assert.equal(byAttr(tree, 'data-dws-child-id', 'src').props['data-dws-child-id'], 'src')
+    assert.ok(byAttr(tree, 'data-dws-create-child', '1') !== null, 'new child action is reachable inside the manager')
+    click(buttonWithText(tree, ui.api.zh['sub.back']))
+    assert.equal(ui.api.getDialog().mode, undefined, 'back returns to the appearance dialog')
+    assert.equal(ui.api.getDialog().workspaceId, 'sibling')
+  } finally {
+    globalThis.document = originalDocument
+  }
+})
+
+test('sub-workspace manager lists direct logical children rather than only folder descendants, and detaches without deleting', () => {
+  const items = [
+    item('parent', '港港彭记', 'C:\\work\\hk'),
+    item('native', 'Native folder child', 'C:\\work\\hk\\native'),
+    item('logicalA', '门店罗盘开发', 'D:\\other\\a'),
+    item('logicalB', '门店分析任务专区', 'D:\\other\\b'),
+    item('grand', 'Grandchild', 'E:\\x'),
+  ]
+  const storage = new MemoryStorage({
+    [REL]: JSON.stringify({ version: 1, parents: { logicalA: 'parent', logicalB: 'parent', grand: 'logicalA' } }),
+  })
+  const ui = makeUi(storage, items)
+  const payload = { mode: 'manage', workspaceId: 'parent', parentId: 'parent', path: 'C:\\work\\hk', displayTitle: '港港彭记' }
+  let tree = ui.renderManager(payload)
+  const list = byAttr(tree, 'data-dws-children', '1')
+  const rows = elements(list, node => node.props['data-dws-child-id'] !== undefined)
+  assert.deepEqual(rows.map(row => row.props['data-dws-child-id']), ['native', 'logicalA', 'logicalB'])
+  assert.equal(byAttr(tree, 'data-dws-child-id', 'grand'), null, 'grandchildren are not shown as direct children')
+  assert.equal(buttonWithText(tree, ui.api.zh['sub.empty']), null)
+  assert.equal(textOf(byAttr(tree, 'data-dws-child-id', 'logicalA')).includes('门店罗盘开发'), true)
+
+  const logicalRow = byAttr(tree, 'data-dws-child-id', 'logicalA')
+  click(buttonWithText(logicalRow, ui.api.zh['sub.removeFromParent']))
+  tree = ui.renderManager(payload)
+  assert.ok(textOf(tree).includes(ui.api.zh['sub.detached']))
+  const afterRows = elements(byAttr(tree, 'data-dws-children', '1'), node => node.props['data-dws-child-id'] !== undefined)
+  assert.deepEqual(afterRows.map(row => row.props['data-dws-child-id']), ['native', 'logicalB'])
+  assert.equal(Object.prototype.hasOwnProperty.call(ui.api.getRelationParents(), 'logicalA'), false, 'detaching a non-folder child removes only its custom edge')
+  assert.ok(items.some(entry => entry.workspaceId === 'logicalA'), 'the workspace itself is kept')
+  assert.equal(JSON.parse(storage.getItem(COLORS) || '{}') && Object.keys(JSON.parse(storage.getItem(COLORS) || '{}')).length, 0)
+})
+
+test('the workspace context menu exposes merged settings and add-child with its own icon, without move entries', () => {
+  assert.equal(source.includes("id: 'sub-workspace-manage'"), false)
+  assert.equal(source.includes("id: 'sub-workspace-create'"), false)
+  assert.equal(source.includes("id: 'workspace-move'"), false)
+  assert.equal(source.includes("id: 'workspace-move-root'"), false)
+  assert.equal(source.includes("label: t('relation.menu')"), false)
+  assert.ok(source.includes("id: 'decor'"))
+  assert.ok(source.includes("id: 'workspace-add-child'"))
+  assert.ok(source.includes("label: t('sub.create')"))
+  assert.ok(source.includes("key: 'workspace.decorAdd'"))
+  assert.equal(source.includes("icon: { key: 'workspace.decorAdd' }"), true)
 })

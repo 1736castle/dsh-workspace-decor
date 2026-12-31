@@ -9,6 +9,8 @@ window.__ModuleLoader__.load({
     const NS = 'workspace-decor'
     const STORAGE_KEY = 'dsh-workspace-decor.v1'
     const RELATION_KEY = 'dsh-workspace-decor.relations.v1'
+    const RELATION_ORDER_KEY = 'dsh-workspace-decor.relation-order.v1'
+    const RELATION_COLLAPSE_KEY = 'dsh-workspace-decor.relation-collapsed.v1'
     const ROW_PREFIX = 'workspace:'
     const SIDEBAR_SCOPE = '[class*="_sidebar"]'
     const ICONS = [
@@ -252,6 +254,9 @@ window.__ModuleLoader__.load({
         if (anchor === undefined) working.push(target)
         else working.splice(index, 0, target)
       }
+      // Sorting by title is an explicit "follow titles everywhere" action:
+      // stale manual sibling order must not override it afterwards.
+      if (Object.keys(relationOrders).length > 0) persistRelationOrders({})
       return order.length
     }
     function autoColorPatches(items) {
@@ -349,7 +354,7 @@ window.__ModuleLoader__.load({
       }
       return false
     }
-    function relationForestOf(workspaces, rawParents, sortByTitle = false) {
+    function relationForestOf(workspaces, rawParents, sortByTitle = false, orders = {}) {
       const items = uniqueWorkspaceItems(workspaces)
       const base = workspaceTreeOf(items, false)
       const effective = {}
@@ -397,13 +402,36 @@ window.__ModuleLoader__.load({
         }
       }
       const byTitle = (a, b) => a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: 'base' })
+      /* Sibling order follows the persisted drag order first; workspaces the
+       * order table does not mention keep their native list order. */
+      const byStoredOrder = parentKey => {
+        const list = orders !== null && typeof orders === 'object' && Array.isArray(orders[parentKey]) ? orders[parentKey] : []
+        if (list.length === 0) return null
+        const position = id => {
+          const index = list.indexOf(id)
+          return index < 0 ? Number.MAX_SAFE_INTEGER : index
+        }
+        return (a, b) => {
+          const left = position(a.id !== undefined ? a.id : a.workspaceId)
+          const right = position(b.id !== undefined ? b.id : b.workspaceId)
+          return left - right
+        }
+      }
       const order = []
       const walk = (node) => {
         if (sortByTitle) node.children.sort(byTitle)
+        else {
+          const compare = byStoredOrder(node.id)
+          if (compare !== null) node.children.sort(compare)
+        }
         order.push(node.item)
         for (const child of node.children) walk(child)
       }
       if (sortByTitle) roots.sort(byTitle)
+      else {
+        const compare = byStoredOrder('')
+        if (compare !== null) roots.sort(compare)
+      }
       for (const root of roots) walk(root)
       return { roots, order, map: nodes, effectiveParents: effective, customParents: custom }
     }
@@ -471,12 +499,58 @@ window.__ModuleLoader__.load({
     /* The same percentage reads stronger on white than on near-black, so the
      * tint is lighter in the light palette. */
     function isDarkTheme() {
-      return document.body.hasAttribute('data-ds-dark-theme') || document.documentElement.hasAttribute('data-ds-dark-theme')
+      const bodyDark = document !== null && document.body !== null && document.body !== undefined && typeof document.body.hasAttribute === 'function' && document.body.hasAttribute('data-ds-dark-theme')
+      const root = document === null || document === undefined ? null : document.documentElement
+      const rootDark = root !== null && root !== undefined && typeof root.hasAttribute === 'function' && root.hasAttribute('data-ds-dark-theme')
+      return Boolean(bodyDark || rootDark)
     }
     const CSS = [
       '.dws-root{position:fixed;inset:0;z-index:1200;pointer-events:none;}',
-      '.dws-backdrop{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;',
-      'background:var(--dsw-alias-bg-mask-1,rgba(0,0,0,.38));pointer-events:auto;}',
+      '.dws-layer{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;}',
+      '.dws-layerTop{background:var(--dsw-alias-bg-mask-1,rgba(0,0,0,.38));pointer-events:auto;}',
+      '.dws-layer:not(.dws-layerTop){pointer-events:none;}',
+      '.dws-layer:not(.dws-layerTop) .dws-card{transform:translate(-18px,-14px) scale(.95);opacity:.38;filter:saturate(.65);}',
+      '.dws-stacked .dws-layerTop .dws-card{width:min(360px,calc(100vw - 56px));max-height:min(440px,calc(100vh - 130px));}',
+      '.dws-card[data-dws-dialog="appearance"]{width:min(392px,calc(100vw - 32px));min-height:0;}',
+      '.dws-dialogCard{position:relative;}',
+      '.dws-livePreviewWrap{display:flex;flex-direction:column;gap:5px;min-width:0;}',
+      '.dws-previewCaption{font-size:11px;opacity:.55;}',
+      '.dws-livePreview{display:flex;align-items:center;gap:10px;min-width:0;padding:10px 12px;border-radius:10px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.24));box-sizing:border-box;transition:background .18s ease,border-color .18s ease,color .18s ease;}',
+      '.dws-livePreviewTitle{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:600;}',
+      '.dws-livePreviewCount{flex:0 0 auto;font-size:11px;font-weight:700;opacity:.75;font-variant-numeric:tabular-nums;}',
+      '.dws-cardHero{display:flex;flex-direction:column;gap:9px;padding:12px;border-radius:12px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.24));box-sizing:border-box;transition:background .18s ease,border-color .18s ease,color .18s ease;}',
+      '.dws-heroTop{display:flex;align-items:center;gap:10px;min-width:0;}',
+      '.dws-heroIconBtn{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;padding:3px;margin:-3px;border:0;border-radius:10px;background:transparent;color:inherit;font:inherit;cursor:pointer;transition:background .15s ease,box-shadow .15s ease;}',
+      '.dws-heroIconBtn:hover,.dws-heroIconBtn[aria-expanded="true"]{background:rgba(128,128,128,.22);box-shadow:0 0 0 1px rgba(128,128,128,.28);}',
+      '.dws-heroText{flex:1 1 auto;min-width:0;}',
+      '.dws-heroTitle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:16px;line-height:1.35;}',
+      '.dws-heroTitleBtn{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:1px 4px;margin:-1px -4px;border:0;border-radius:6px;background:transparent;color:inherit;font:inherit;font-weight:inherit;text-align:left;cursor:pointer;transition:background .15s ease;}',
+      '.dws-heroTitleBtn:hover,.dws-heroTitleBtn[aria-expanded="true"]{background:rgba(128,128,128,.22);}',
+      '.dws-heroMeta{display:flex;flex-wrap:wrap;align-items:center;gap:6px;}',
+      '.dws-metaChip{display:inline-flex;align-items:center;gap:5px;max-width:100%;min-height:26px;padding:3px 8px;border:1px solid rgba(128,128,128,.26);border-radius:999px;background:rgba(128,128,128,.14);color:inherit;font:inherit;font-size:11px;line-height:1.2;cursor:pointer;box-sizing:border-box;white-space:nowrap;transition:background .15s ease,border-color .15s ease;}',
+      '.dws-metaChip:hover,.dws-metaChip[aria-expanded="true"]{background:rgba(128,128,128,.26);border-color:rgba(128,128,128,.4);}',
+      '.dws-metaGlyph{font-size:11px;font-weight:600;opacity:.8;}',
+      '.dws-metaValue{font-variant-numeric:tabular-nums;font-weight:600;}',
+      '.dws-metaSwatch{width:9px;height:9px;border-radius:50%;border:1px solid rgba(0,0,0,.18);box-sizing:border-box;flex:0 0 auto;}',
+      '.dws-heroIconBtn:focus-visible,.dws-heroTitleBtn:focus-visible,.dws-metaChip:focus-visible{outline:2px solid rgba(128,128,128,.7);outline-offset:2px;}',
+      '.dws-inlineBubble{position:relative;margin-top:-2px;padding:12px;border-radius:12px;box-sizing:border-box;background:var(--dsw-alias-bg-base,#161616);border:1px solid var(--dsw-alias-border-l3,rgba(128,128,128,.35));box-shadow:0 12px 30px rgba(0,0,0,.28);animation:dwsBubbleReveal .18s cubic-bezier(.2,.8,.2,1);transform-origin:top center;}',
+      '.dws-inlineBubble::before{content:"";position:absolute;top:-5px;left:26px;width:9px;height:9px;transform:rotate(45deg);background:var(--dsw-alias-bg-base,#161616);border-left:1px solid var(--dsw-alias-border-l3,rgba(128,128,128,.35));border-top:1px solid var(--dsw-alias-border-l3,rgba(128,128,128,.35));}',
+      '.dws-inlineSection{display:flex;flex-direction:column;gap:10px;min-width:0;}',
+      '.dws-inlineStatus{margin:-2px 0 0;padding:0 2px;font-size:12px;}',
+      '@keyframes dwsBubbleReveal{from{opacity:0;transform:translateY(-4px) scale(.985);}to{opacity:1;transform:none;}}',
+      '.dws-appearanceFoot{justify-content:space-between;align-items:center;}',
+      '.dws-resetLink{border-color:transparent;background:transparent;padding:0 4px;opacity:.68;}',
+      '.dws-resetLink:hover{background:transparent;opacity:1;text-decoration:underline;}',
+      '.dws-btnDanger{border-color:transparent;background:#E5484D;color:#fff;}',
+      '.dws-btnDanger:hover{background:#E5484D;filter:brightness(1.08);}',
+      '.dws-confirmModal{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;padding:18px;border-radius:inherit;background:rgba(0,0,0,.42);}',
+      '.dws-confirmDialog{width:100%;max-width:300px;display:flex;flex-direction:column;gap:10px;padding:16px;border-radius:12px;box-sizing:border-box;background:var(--dsw-alias-bg-base,#161616);border:1px solid var(--dsw-alias-border-l3,rgba(128,128,128,.35));box-shadow:0 16px 40px rgba(0,0,0,.35);}',
+      '.dws-confirmTitle{margin:0;font-size:14px;font-weight:600;}',
+      '.dws-confirmDesc{margin:0;font-size:12px;line-height:1.5;opacity:.75;}',
+      '.dws-confirmDialogActions{display:flex;justify-content:flex-end;gap:8px;margin-top:4px;}',
+      '.dws-fieldError{margin:2px 0 0;font-size:11px;}',
+      '.dws-customBlock{display:flex;flex-direction:column;gap:2px;min-width:0;}',
+      '@media (prefers-reduced-motion:reduce){.dws-dialogCard *{animation:none!important;transition:none!important;}}',
       '.dws-card{width:min(430px,calc(100vw - 32px));max-height:calc(100vh - 80px);overflow:auto;',
       'box-sizing:border-box;padding:18px;border-radius:14px;display:flex;flex-direction:column;gap:14px;',
       'background:var(--dsw-alias-bg-base,#161616);color:var(--dsw-alias-label-primary,#f2f2f2);',
@@ -485,6 +559,68 @@ window.__ModuleLoader__.load({
       '.dws-head{display:flex;flex-direction:column;gap:2px;}',
       '.dws-title{margin:0;font-size:15px;font-weight:600;}',
       '.dws-sub{margin:0;font-size:12px;opacity:.6;word-break:break-all;}',
+      '.dws-identity{display:flex;align-items:center;gap:10px;min-width:0;}',
+      '.dws-identityBadge{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:10px;background:var(--dws-accent-soft,rgba(128,128,128,.12));}',
+      '.dws-identityText{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:1px;}',
+      '.dws-identityTitle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:16px;}',
+      '.dws-iconBtn{flex:0 0 auto;width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;padding:0;border:0;border-radius:7px;background:transparent;color:inherit;font:inherit;font-size:18px;line-height:1;cursor:pointer;opacity:.65;}',
+      '.dws-iconBtn:hover{opacity:1;background:var(--dsw-alias-bg-l2,rgba(128,128,128,.12));}',
+      '.dws-panel{display:flex;flex-direction:column;min-width:0;border-radius:10px;overflow:hidden;',
+      'background:var(--dsw-alias-bg-l1,rgba(128,128,128,.07));box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l1,rgba(128,128,128,.16));}',
+      '.dws-setting{display:flex;flex-direction:column;min-width:0;}',
+      '.dws-setting + .dws-setting{border-top:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.14));}',
+      '.dws-settingRow{display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 10px;box-sizing:border-box;}',
+      '.dws-settingLabel{flex:1 1 auto;min-width:0;font-size:12px;font-weight:600;letter-spacing:.02em;}',
+      '.dws-disclosure{flex:0 1 auto;max-width:65%;display:inline-flex;align-items:center;justify-content:flex-end;gap:6px;min-width:0;height:30px;padding:0 6px;border:0;border-radius:7px;background:transparent;color:inherit;font:inherit;font-size:12px;cursor:pointer;box-sizing:border-box;}',
+      '.dws-disclosure:hover{background:var(--dsw-alias-bg-l2,rgba(128,128,128,.12));}',
+      '.dws-disclosure:focus-visible,.dws-moreToggle:focus-visible,.dws-childEntry:focus-visible,.dws-iconBtn:focus-visible{outline:2px solid var(--dws-accent-line,rgba(76,141,255,.55));outline-offset:1px;}',
+      '.dws-disclosureCurrent{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums;}',
+      '.dws-disclosureChevron{flex:0 0 auto;font-size:9px;line-height:1;opacity:.55;transition:transform .15s ease;}',
+      '[aria-expanded="true"] > .dws-disclosureChevron{transform:rotate(180deg);}',
+      '.dws-swatch{flex:0 0 auto;width:16px;height:16px;border-radius:5px;border:1px solid rgba(0,0,0,.12);box-sizing:border-box;}',
+      '.dws-disclosureBody{display:flex;flex-direction:column;gap:8px;padding:0 10px 10px;}',
+      '.dws-moreToggle{flex:1 1 auto;display:flex;align-items:center;gap:8px;min-width:0;padding:6px 0;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;box-sizing:border-box;}',
+      '.dws-moreTitle{flex:0 0 auto;font-size:12px;font-weight:600;letter-spacing:.02em;}',
+      '.dws-moreSummary{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;opacity:.55;text-align:right;}',
+      '.dws-disclosureBlock{display:flex;flex-direction:column;min-width:0;padding:0 10px;}',
+      '.dws-disclosureBlock + .dws-disclosureBlock{border-top:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.14));}',
+      '.dws-disclosureBlock > .dws-disclosureBody{padding:0 0 10px;}',
+      '.dws-grow{flex:1 1 160px;min-width:0;margin:0;}',
+      '.dws-card .dws-opacityRow{margin:0;padding:0 10px 10px;border-bottom:0;}',
+      '.dws-childEntry{display:flex;align-items:center;gap:10px;width:100%;min-width:0;padding:10px 12px;border-radius:10px;box-sizing:border-box;',
+      'border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.24));background:var(--dsw-alias-bg-l1,rgba(128,128,128,.07));color:inherit;font:inherit;text-align:left;cursor:pointer;}',
+      '.dws-childEntry:hover{background:var(--dsw-alias-bg-l2,rgba(128,128,128,.12));}',
+      '.dws-childEntryText{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:1px;}',
+      '.dws-childEntryTitle{font-size:12px;font-weight:600;}',
+      '.dws-childEntrySub{font-size:11px;opacity:.55;}',
+      '.dws-entryPanel .dws-opacityRow{padding:10px 12px;margin:0;border-top:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.14));border-bottom:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.14));}',
+      '.dws-entryPanel .dws-opacityRow .dws-opacityHint{opacity:.55;}',
+      '.dws-more{border-top:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.14));}',
+      '.dws-more > summary{list-style:none;display:flex;align-items:center;gap:10px;min-height:46px;padding:6px 12px;cursor:pointer;box-sizing:border-box;}',
+      '.dws-more > summary::-webkit-details-marker{display:none;}',
+      '.dws-more > summary:hover{background:var(--dsw-alias-bg-l2,rgba(128,128,128,.1));}',
+      '.dws-more > summary:focus-visible{outline:2px solid var(--dws-accent-line,rgba(76,141,255,.55));outline-offset:-1px;}',
+      '.dws-moreTitle{flex:1 1 auto;min-width:0;font-size:12px;font-weight:600;}',
+      '.dws-moreChevron{flex:0 0 auto;font-size:15px;line-height:1;opacity:.45;transition:transform .15s ease;}',
+      '.dws-more[open] > summary .dws-moreChevron{transform:rotate(90deg);}',
+      '.dws-moreBody{display:flex;flex-direction:column;border-top:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.14));}',
+      '.dws-emptyState{display:flex;flex-direction:column;align-items:flex-start;gap:8px;}',
+      '.dws-entryRow{display:flex;align-items:center;gap:10px;width:100%;min-width:0;min-height:52px;padding:8px 12px;box-sizing:border-box;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;}',
+      '.dws-entryRow + .dws-entryRow{border-top:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.14));}',
+      '.dws-entryRow:hover{background:var(--dsw-alias-bg-l2,rgba(128,128,128,.12));}',
+      '.dws-entryRow:focus-visible,.dws-backBtn:focus-visible{outline:2px solid var(--dws-accent-line,rgba(76,141,255,.55));outline-offset:-1px;}',
+      '.dws-entryPreview{flex:0 0 auto;width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center;border-radius:8px;background:var(--dsw-alias-bg-l2,rgba(128,128,128,.12));font-size:12px;line-height:1;}',
+      '.dws-entryGlyph{font-size:12px;font-weight:600;letter-spacing:-.02em;}',
+      '.dws-entryText{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:1px;}',
+      '.dws-entryTitle{font-size:12px;font-weight:600;}',
+      '.dws-entrySummary{font-size:11px;opacity:.55;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
+      '.dws-entryAction{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;min-width:14px;padding:0;border:0;background:transparent;font-size:17px;line-height:1;opacity:.45;white-space:nowrap;}',
+      '.dws-entryRow:hover .dws-entryAction,.dws-entryRow:focus-visible .dws-entryAction{opacity:1;}',
+      '.dws-backBtn{flex:0 0 auto;width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;padding:0;border:0;border-radius:7px;background:transparent;color:inherit;font:inherit;font-size:22px;line-height:1;cursor:pointer;opacity:.7;}',
+      '.dws-backBtn:hover{opacity:1;background:var(--dsw-alias-bg-l2,rgba(128,128,128,.12));}',
+      '.dws-subPanel{padding:12px;gap:10px;}',
+      '.dws-subGroup{display:flex;flex-direction:column;gap:8px;min-width:0;}',
+      '.dws-subGroup + .dws-subGroup{border-top:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.14));padding-top:10px;}',
       '.dws-label{font-size:12px;font-weight:600;letter-spacing:.02em;opacity:.75;}',
       '.dws-grid{display:grid;grid-template-columns:repeat(8,1fr);gap:6px;}',
       '.dws-cell{height:34px;display:flex;align-items:center;justify-content:center;padding:0;',
@@ -511,7 +647,7 @@ window.__ModuleLoader__.load({
       '.dws-previewBadge{width:22px;height:22px;border-radius:6px;display:flex;align-items:center;',
       'justify-content:center;font-size:13px;line-height:1;}',
       '.dws-previewText{font-size:13px;font-weight:600;}',
-      '.dws-hint{font-size:11px;opacity:.55;}',
+      '.dws-hint{margin:0;font-size:11px;opacity:.55;}',
       '.dws-foot{display:flex;justify-content:flex-end;gap:8px;}',
       '.dws-btn{height:30px;padding:0 14px;border-radius:8px;cursor:pointer;font:inherit;font-size:12px;',
       'background:transparent;color:inherit;border:1px solid var(--dsw-alias-border-l3,rgba(128,128,128,.35));}',
@@ -523,16 +659,38 @@ window.__ModuleLoader__.load({
       '[data-dws-row]::before{content:"";position:absolute;left:0;top:3px;bottom:3px;width:3px;',
       'border-radius:0 2px 2px 0;background:var(--dws-accent,transparent);}',
       '[data-dws-active="0"]::before{opacity:.45;}',
+      '[data-dws-active="1"]::before{width:4px;box-shadow:0 0 8px var(--dws-accent,transparent);}',
+      '[data-dws-row][data-dws-active="1"]{border-radius:8px;',
+      'background-color:var(--dws-group-active-bg,var(--dws-accent-soft,rgba(76,141,255,.2)))!important;',
+      'box-shadow:inset 0 0 0 1px var(--dws-group-line,var(--dws-accent,transparent));}',
       '[data-dws-glyph]{display:inline-flex;align-items:center;justify-content:center;',
       'min-width:20px;border-radius:6px;}',
       '[data-dws-glyph] > svg{display:none!important;}',
       '[data-dws-glyph]::before{content:attr(data-dws-glyph);font-size:13px;line-height:1;}',
-      '[data-dws-glyph][data-dws-ring="1"]{box-shadow:0 0 0 1.5px var(--dws-accent);',
+      '[data-dws-glyph][data-dws-ring="1"]{box-shadow:0 0 0 2px var(--dws-accent);',
       'background:var(--dws-accent-soft,rgba(76,141,255,.16));}',
       '[data-dws-glyph]::before{color:var(--dws-accent,inherit);}',
       '[data-dws-row]:hover [data-dws-glyph]{display:inline-flex!important;}',
       '[data-dws-row][aria-expanded="false"] [data-dws-glyph]::before{opacity:.55;}',
-      '[data-dws-glyph]{cursor:pointer;}',
+      '[data-dws-glyph][data-dws-ws-toggle]{cursor:pointer;}',
+      '[data-dws-row][data-dws-active="1"] [data-dws-text] [class*="_title"]{font-weight:700;}',
+      '[data-dws-ws-toggle]{position:relative;-webkit-app-region:no-drag;}',
+      '[data-dws-ws-toggle]::after{content:attr(data-dws-toggle-glyph);position:absolute;right:-4px;bottom:-4px;',
+      'width:11px;height:11px;display:flex;align-items:center;justify-content:center;border-radius:50%;',
+      'background:var(--dws-accent-soft,rgba(128,128,128,.22));color:var(--dws-accent,currentColor);',
+      'font-size:8px;line-height:1;z-index:2;opacity:.82;pointer-events:none;transition:opacity .15s ease,transform .15s ease;}',
+      '[data-dws-ws-toggle]:hover::after,[data-dws-ws-toggle]:focus-visible::after{opacity:0;transform:none;}',
+      '[data-dws-ws-toggle]:hover::before,[data-dws-ws-toggle]:focus-visible::before{opacity:0!important;}',
+      '[data-dws-ws-toggle]:hover{background:var(--dws-accent-soft,rgba(128,128,128,.14));border-radius:6px;}',
+      '[data-dws-ws-toggle]:hover .dws-wsCount,[data-dws-ws-toggle]:focus-visible .dws-wsCount{display:flex;}',
+      '.dws-wsCount{position:absolute;inset:0;display:none;align-items:center;justify-content:center;border-radius:6px;',
+      'background:var(--dws-count-bg,#4C8DFF);color:var(--dws-count-fg,#fff);',
+      'font-size:11px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-.02em;',
+      'pointer-events:none;z-index:1;}',
+      '.dws-confirmBar{display:flex;flex-direction:column;gap:8px;padding:9px 10px;border-radius:8px;',
+      'background:var(--dsw-alias-bg-l2,rgba(128,128,128,.12));border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.24));}',
+      '.dws-confirmText{margin:0;font-size:11px;line-height:1.45;opacity:.85;}',
+      '.dws-confirmActions{display:flex;justify-content:flex-end;gap:6px;}',
       /* title text colour: only the project row title itself ---------------- */
       '[data-dws-text] [class*="_title"]{color:var(--dws-title,inherit);}',
       /* workspace picker: the project colour also marks the picker entries ----- */
@@ -629,7 +787,7 @@ window.__ModuleLoader__.load({
       /* project blocks: the block holding a project row and its sessions ------- */
       '[data-dws-group]{border-radius:10px;background:var(--dws-group-tint,transparent);',
       'transition:background .22s ease;}',
-      '[data-dws-group-active="1"]{box-shadow:inset 0 0 0 1px var(--dws-group-line,transparent);}',
+      '[data-dws-group-active="1"]{box-shadow:inset 0 0 0 2px var(--dws-group-line,transparent);}',
       /* The selected session keeps the project colour instead of the neutral hover grey. */
       '[data-dws-group] [data-row-key^="session:"][class*="selected"]{background-color:var(--dws-group-select,transparent)!important;}',
       /* followed conversations: the only pending area, pinned above the list ---- */
@@ -675,6 +833,19 @@ window.__ModuleLoader__.load({
       'color:var(--dsw-alias-label-secondary,inherit);font:inherit;font-size:11px;line-height:1;cursor:pointer;box-sizing:border-box;}',
       '.dws-followColorReset:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.1));}',
       '.dws-followColorReset:disabled{opacity:.4;cursor:default;}',
+      '.dws-opacityRow{display:flex;flex-direction:column;gap:4px;min-width:0;padding-bottom:7px;margin-bottom:2px;',
+      'border-bottom:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.18));}',
+      '.dws-opacityTop{display:flex;align-items:center;gap:6px;min-width:0;}',
+      '.dws-opacityLabel{flex:1 1 auto;min-width:0;font-size:12px;font-weight:600;line-height:1.4;overflow:hidden;text-overflow:ellipsis;',
+      'white-space:nowrap;color:var(--dsw-alias-label-primary,inherit);}',
+      '.dws-opacityValue{flex:0 0 auto;min-width:34px;text-align:right;font-size:11px;font-variant-numeric:tabular-nums;',
+      'color:var(--dsw-alias-label-secondary,inherit);}',
+      '.dws-opacityRange{width:100%;height:18px;margin:0;padding:0;cursor:pointer;accent-color:var(--dsw-alias-link,#4C8DFF);',
+      'background:linear-gradient(to right,var(--dsw-alias-link,#4C8DFF) 0,var(--dsw-alias-link,#4C8DFF) var(--dws-opacity-fill,100%),',
+      'var(--dsw-alias-border-l2,rgba(128,128,128,.3)) var(--dws-opacity-fill,100%),',
+      'var(--dsw-alias-border-l2,rgba(128,128,128,.3)) 100%);border-radius:999px;box-sizing:border-box;}',
+      '.dws-opacityRange:focus-visible{outline:2px solid var(--dsw-alias-link,#4C8DFF);outline-offset:2px;}',
+      '.dws-opacityHint{font-size:10px;line-height:1.45;color:var(--dsw-alias-label-secondary,inherit);opacity:.8;}',
       '.dws-followBody{display:flex;flex-direction:column;gap:7px;min-width:0;}',
       '.dws-followPanel[data-dws-follow-collapsed="1"] .dws-followBody{display:none;}',
       '.dws-followEmpty{font-size:12px;line-height:1.45;padding:2px 8px 4px;opacity:.6;}',
@@ -740,7 +911,7 @@ window.__ModuleLoader__.load({
       '.dws-empty{font-size:12px;opacity:.6;line-height:1.5;}',
       '.dws-sectionTitle{display:flex;align-items:center;justify-content:space-between;gap:8px;}',
       '.dws-subActions{display:flex;align-items:center;gap:6px;}',
-      '.dws-treeRow{display:flex;flex-direction:column;gap:4px;}',
+      '.dws-treeRow{display:flex;flex-direction:column;gap:4px;padding:6px 8px;border-radius:8px;background:var(--dsw-alias-bg-l1,rgba(128,128,128,.06));}',
       /* move an existing workspace -------------------------------------------- */
       '.dws-moveChoices{display:flex;flex-direction:column;gap:4px;max-height:220px;overflow-y:auto;',
       'padding:2px;margin:-2px;scrollbar-width:thin;}',
@@ -768,8 +939,32 @@ window.__ModuleLoader__.load({
       /* logical workspace hierarchy: the relation table drives order and indent ---- */
       '[data-dws-rel-list="1"]{display:flex!important;flex-direction:column;align-items:stretch;min-width:0;}',
       '[data-dws-rel-flatten="1"]{display:contents!important;}',
-      '[data-dws-rel-list="1"] [data-dws-relation-child="1"]{margin-left:calc(var(--dws-rel-depth,0) * 14px);',
-      'border-left:2px solid var(--dws-rel-line,rgba(128,128,128,.35));padding-left:2px;box-sizing:border-box;}',
+      '[data-dws-rel-list="1"] [data-dws-relation-child="1"]{padding-left:calc(var(--dws-rel-depth,0) * 14px);box-sizing:border-box;}',
+      /* collapsing a workspace in the sidebar also hides its logical sub-workspaces */
+      '[data-dws-rel-list="1"] [data-dws-relation-hidden="1"]:not([data-dws-relation-anim]){display:none!important;}',
+      '[data-dws-rel-list="1"] [data-dws-relation-anim]{box-sizing:border-box!important;overflow:hidden!important;',
+      'min-height:0!important;pointer-events:none!important;will-change:height,opacity;}',
+      /* one parent workspace and all its sub-workspaces form a single card ---- */
+      '[data-dws-rel-list="1"] [data-dws-rel-family="1"]{margin-top:0!important;margin-bottom:0!important;border-radius:0;',
+      'background-color:var(--dws-family-bg,transparent)!important;transition:background .22s ease;',
+      'box-shadow:inset 4px 0 0 0 var(--dws-family-line,transparent),inset -1.5px 0 0 0 var(--dws-family-border,transparent);}',
+      '[data-dws-rel-list="1"] [data-dws-rel-family-start="1"]{border-top-left-radius:12px;border-top-right-radius:12px;',
+      'box-shadow:inset 4px 0 0 0 var(--dws-family-line,transparent),inset -1.5px 0 0 0 var(--dws-family-border,transparent),',
+      'inset 0 1.5px 0 0 var(--dws-family-border,transparent);}',
+      '[data-dws-rel-list="1"] [data-dws-rel-family-end="1"]{border-bottom-left-radius:12px;border-bottom-right-radius:12px;',
+      'box-shadow:inset 4px 0 0 0 var(--dws-family-line,transparent),inset -1.5px 0 0 0 var(--dws-family-border,transparent),',
+      'inset 0 -1.5px 0 0 var(--dws-family-border,transparent);}',
+      '[data-dws-rel-list="1"] [data-dws-rel-family-start="1"][data-dws-rel-family-end="1"]{',
+      'box-shadow:inset 4px 0 0 0 var(--dws-family-line,transparent),inset -1.5px 0 0 0 var(--dws-family-border,transparent),',
+      'inset 0 1.5px 0 0 var(--dws-family-border,transparent),inset 0 -1.5px 0 0 var(--dws-family-border,transparent);}',
+      '[data-dws-rel-list="1"] [data-dws-rel-family="1"]:hover{background-color:var(--dws-family-bg,transparent)!important;}',
+      '[data-dws-rel-list="1"] [data-dws-rel-family-root="1"]{padding-top:2px;padding-bottom:2px;box-sizing:border-box;}',
+      '[data-dws-rel-list="1"] [data-dws-rel-family-end="1"]{margin-bottom:6px!important;}',
+      '[data-dws-rel-list="1"] [data-dws-rel-family-start="1"]{margin-top:4px!important;}',
+      /* drag targets: middle = become a child, top/bottom edge = sibling before/after */
+      '[data-dws-rel-list="1"] [data-dws-drop="into"]{outline:2px solid var(--dws-family-line,currentColor);outline-offset:-2px;border-radius:10px;}',
+      '[data-dws-rel-list="1"] [data-dws-drop="before"]{box-shadow:inset 0 3px 0 0 currentColor;}',
+      '[data-dws-rel-list="1"] [data-dws-drop="after"]{box-shadow:inset 0 -3px 0 0 currentColor;}',
       '.dws-card:focus{outline:none;}',
       '@media (max-width:380px){',
       '.dws-cells{grid-template-columns:repeat(8,1fr);}',
@@ -813,8 +1008,42 @@ window.__ModuleLoader__.load({
         return {}
       }
     }
+    function readRelationOrders() {
+      try {
+        const parsed = JSON.parse(window.localStorage.getItem(RELATION_ORDER_KEY) || '{}')
+        const raw = parsed !== null && typeof parsed === 'object' && parsed.orders !== null && typeof parsed.orders === 'object' ? parsed.orders : {}
+        const orders = {}
+        for (const key of Object.keys(raw)) {
+          if (!Array.isArray(raw[key])) continue
+          const list = []
+          for (const id of raw[key]) {
+            if (typeof id === 'string' && id !== '' && !list.includes(id)) list.push(id)
+          }
+          if (list.length > 0) orders[key] = list
+        }
+        return orders
+      } catch (error) {
+        return {}
+      }
+    }
+    function readRelationCollapsed() {
+      try {
+        const parsed = JSON.parse(window.localStorage.getItem(RELATION_COLLAPSE_KEY) || '{}')
+        const raw = parsed !== null && typeof parsed === 'object' && Array.isArray(parsed.collapsed) ? parsed.collapsed : []
+        const collapsed = new Set()
+        for (const id of raw) {
+          if (typeof id === 'string' && id !== '') collapsed.add(id)
+        }
+        return collapsed
+      } catch (error) {
+        return new Set()
+      }
+    }
     let relationParents = readRelationParents()
+    let relationOrders = readRelationOrders()
+    let relationCollapsed = readRelationCollapsed()
     let dialog = null
+    let dialogCancelPending = null
     function persistRelationParents(next) {
       try {
         window.localStorage.setItem(RELATION_KEY, JSON.stringify({ version: 1, parents: next }))
@@ -831,6 +1060,120 @@ window.__ModuleLoader__.load({
       const next = relationPlanFor(relationParents, workspaceItems(), sourceId, targetId, detach)
       persistRelationParents(next)
       return next
+    }
+    function persistRelationOrders(next) {
+      try {
+        window.localStorage.setItem(RELATION_ORDER_KEY, JSON.stringify({ version: 1, orders: next }))
+      } catch (error) {
+        const failure = relationFailure('E_STORAGE')
+        failure.cause = error
+        throw failure
+      }
+      relationOrders = next
+      notify()
+      scheduleSync()
+    }
+    function toggleRelationCollapsed(id, forceCollapsed) {
+      if (typeof id !== 'string' || id === '') return
+      const next = new Set(relationCollapsed)
+      const shouldCollapse = typeof forceCollapsed === 'boolean' ? forceCollapsed : !next.has(id)
+      if (shouldCollapse) next.add(id)
+      else next.delete(id)
+      try {
+        window.localStorage.setItem(RELATION_COLLAPSE_KEY, JSON.stringify({ version: 1, collapsed: Array.from(next) }))
+      } catch (error) {
+        warn(error, 'relation collapse')
+        return
+      }
+      relationCollapsed = next
+      notify()
+      scheduleSync()
+    }
+    function relationSiblingList(forest, parentKey, orders) {
+      const parent = parentKey === '' ? null : forest.map.get(parentKey) || null
+      const base = parent === null ? forest.roots : parent.children
+      const allowed = new Set(base.map(node => node.id))
+      const list = []
+      const stored = orders !== null && typeof orders === 'object' && Array.isArray(orders[parentKey]) ? orders[parentKey] : []
+      for (const id of stored) {
+        if (allowed.has(id) && !list.includes(id)) list.push(id)
+      }
+      for (const node of base) {
+        if (!list.includes(node.id)) list.push(node.id)
+      }
+      return list
+    }
+    /* Drag a workspace onto another one:
+     *   into   -> it becomes a logical child of the target (appended last)
+     *   before -> sibling directly above the target, under the target's parent
+     *   after  -> sibling directly below the target, under the target's parent
+     * Only logical links and sibling order change: no folder is moved and the
+     * DSH workspace records stay untouched. */
+    function relationDragPlan(workspaces, rawParents, orders, sourceId, targetId, zone) {
+      if (zone !== 'into' && zone !== 'before' && zone !== 'after') return { ok: false, code: 'E_ZONE' }
+      const items = uniqueWorkspaceItems(workspaces)
+      const forest = relationForestOf(items, rawParents, false)
+      if (!forest.map.has(sourceId)) return { ok: false, code: 'E_SOURCE_MISSING' }
+      if (!forest.map.has(targetId)) return { ok: false, code: 'E_TARGET_MISSING' }
+      if (sourceId === targetId) return { ok: false, code: 'E_SELF' }
+      const descendants = relationDescendantIds(forest.effectiveParents, sourceId)
+      if (descendants.has(targetId)) return { ok: false, code: 'E_DESCENDANT' }
+      const currentOrders = orders !== null && typeof orders === 'object' ? orders : {}
+      const nextOrders = {}
+      for (const key of Object.keys(currentOrders)) {
+        if (!Array.isArray(currentOrders[key])) continue
+        const list = currentOrders[key].filter(id => typeof id === 'string' && id !== '' && id !== sourceId)
+        if (list.length > 0) nextOrders[key] = list
+      }
+      const nextParents = { ...forest.customParents }
+      const nativeForest = workspaceTreeOf(items, false)
+      const nativeParent = nativeForest.map.has(sourceId) ? nativeForest.map.get(sourceId).parent : null
+      const putUnder = (parentId) => {
+        if (parentId === null) {
+          // Root level: a native child needs an explicit null override so it
+          // does not fall back under its folder parent; a native root needs none.
+          if (nativeParent !== null) nextParents[sourceId] = null
+          else delete nextParents[sourceId]
+        } else {
+          nextParents[sourceId] = parentId
+        }
+      }
+      if (zone === 'into') {
+        putUnder(targetId)
+        const list = relationSiblingList(forest, targetId, currentOrders).filter(id => id !== sourceId)
+        list.push(sourceId)
+        nextOrders[targetId] = list
+        return { ok: true, parents: nextParents, orders: nextOrders, parentId: targetId }
+      }
+      const targetParent = Object.prototype.hasOwnProperty.call(forest.effectiveParents, targetId) ? forest.effectiveParents[targetId] : null
+      if (targetParent !== null) {
+        if (descendants.has(targetParent)) return { ok: false, code: 'E_DESCENDANT' }
+      }
+      putUnder(targetParent)
+      const parentKey = targetParent === null ? '' : targetParent
+      const list = relationSiblingList(forest, parentKey, currentOrders).filter(id => id !== sourceId)
+      const at = list.indexOf(targetId)
+      if (at < 0) return { ok: false, code: 'E_TARGET_MISSING' }
+      list.splice(zone === 'before' ? at : at + 1, 0, sourceId)
+      nextOrders[parentKey] = list
+      return { ok: true, parents: nextParents, orders: nextOrders, parentId: targetParent }
+    }
+    function persistRelationDrag(nextParents, nextOrders) {
+      // Order is written first so a failed parent write can never leave an
+      // in-memory half state pretending to be persisted.
+      try {
+        window.localStorage.setItem(RELATION_ORDER_KEY, JSON.stringify({ version: 1, orders: nextOrders }))
+        window.localStorage.setItem(RELATION_KEY, JSON.stringify({ version: 1, parents: nextParents }))
+      } catch (error) {
+        const failure = relationFailure('E_STORAGE')
+        failure.cause = error
+        throw failure
+      }
+      relationOrders = nextOrders
+      relationParents = nextParents
+      notify()
+      scheduleSync()
+      return { parents: nextParents, orders: nextOrders }
     }
     let dialogBusy = false
     let translate = key => key
@@ -1003,6 +1346,93 @@ window.__ModuleLoader__.load({
       }
       return 'color-mix(in srgb, ' + color + ' ' + (active ? 42 : 30) + '%, #14161b)'
     }
+    /* Workspace surfaces are mixed onto an opaque sidebar-matched base first,
+     * so they no longer pile translucent layers on top of each other. The user
+     * can lower their opacity from the appearance palette when wanted. */
+    const WORKSPACE_OPACITY_KEY = STORAGE_KEY + '.workspace-opacity'
+    const DEFAULT_WORKSPACE_OPACITY = 100
+    let workspaceOpacityMap = null
+    function normalizeWorkspaceOpacity(value) {
+      if (value === null || value === undefined || value === '') return DEFAULT_WORKSPACE_OPACITY
+      const text = typeof value === 'number' ? '' : String(value).trim()
+      if (typeof value !== 'number' && text === '') return DEFAULT_WORKSPACE_OPACITY
+      const number = typeof value === 'number' ? value : Number(text)
+      if (!Number.isFinite(number)) return DEFAULT_WORKSPACE_OPACITY
+      return Math.max(0, Math.min(100, Math.round(number / 5) * 5))
+    }
+    function hasOwn(object, key) {
+      return Object.prototype.hasOwnProperty.call(object, key)
+    }
+    /* Opacity is stored per workspace id. Older builds stored one shared
+     * number under the same key; it is migrated lazily to every current
+     * workspace the first time any workspace changes its own value. */
+    function readWorkspaceOpacityMap() {
+      if (workspaceOpacityMap !== null) return workspaceOpacityMap
+      const map = {}
+      workspaceOpacityMap = map
+      try {
+        const raw = window.localStorage.getItem(WORKSPACE_OPACITY_KEY)
+        if (raw === null || raw.trim() === '') return map
+        const text = raw.trim()
+        if (text.startsWith('{')) {
+          const parsed = JSON.parse(text)
+          const values = parsed !== null && typeof parsed === 'object' && parsed.values !== null && typeof parsed.values === 'object' ? parsed.values : parsed
+          if (values !== null && typeof values === 'object' && !Array.isArray(values)) {
+            for (const key of Object.keys(values)) {
+              if (key === '*' || /^[0-9a-f-]{8,}$/i.test(key)) map[key] = normalizeWorkspaceOpacity(values[key])
+            }
+          }
+        } else {
+          const legacy = normalizeWorkspaceOpacity(text)
+          if (legacy !== DEFAULT_WORKSPACE_OPACITY) map['*'] = legacy
+        }
+      } catch (error) { /* storage unavailable or malformed */ }
+      return map
+    }
+    function writeWorkspaceOpacityMap() {
+      const map = readWorkspaceOpacityMap()
+      const values = {}
+      for (const key of Object.keys(map)) {
+        const value = normalizeWorkspaceOpacity(map[key])
+        if (key === '*' || value !== DEFAULT_WORKSPACE_OPACITY) values[key] = value
+        else delete map[key]
+      }
+      try {
+        if (Object.keys(values).length === 0) window.localStorage.removeItem(WORKSPACE_OPACITY_KEY)
+        else window.localStorage.setItem(WORKSPACE_OPACITY_KEY, JSON.stringify({ version: 1, values }))
+      } catch (error) { /* storage unavailable */ }
+    }
+    function materializeLegacyWorkspaceOpacity(workspaceId, legacy) {
+      const map = readWorkspaceOpacityMap()
+      for (const item of workspaceItems()) {
+        if (item !== null && item !== undefined && typeof item.workspaceId === 'string' && item.workspaceId !== '') {
+          if (!hasOwn(map, item.workspaceId)) map[item.workspaceId] = legacy
+        }
+      }
+      if (typeof workspaceId === 'string' && workspaceId !== '' && !hasOwn(map, workspaceId)) map[workspaceId] = legacy
+    }
+    function readWorkspaceOpacity(workspaceId) {
+      const map = readWorkspaceOpacityMap()
+      if (typeof workspaceId === 'string' && workspaceId !== '' && hasOwn(map, workspaceId)) return map[workspaceId]
+      if (hasOwn(map, '*')) return map['*']
+      return DEFAULT_WORKSPACE_OPACITY
+    }
+    function defaultWorkspaceSurface() {
+      return isDarkTheme() ? 'rgb(28, 30, 35)' : 'rgb(249, 250, 251)'
+    }
+    function workspaceColorOn(color, weight, surface, opacity) {
+      if (typeof color !== 'string' || !color.startsWith('#') || color.length !== 7) return 'transparent'
+      if (opacity <= 0) return 'transparent'
+      const base = surface || defaultWorkspaceSurface()
+      /* The opaque end must read as a real coloured card, not a faint dark
+       * wash that lets the wallpaper look as if it is showing through. Keep
+       * it fully opaque and raise the colour share; the slider then mixes
+       * this solid endpoint with transparency as it moves below 100%. */
+      const solidWeight = Math.min(94, weight + 24)
+      const solid = 'color-mix(in srgb, ' + color + ' ' + solidWeight + '%, ' + base + ')'
+      if (opacity >= 100) return solid
+      return 'color-mix(in srgb, ' + solid + ' ' + opacity + '%, transparent)'
+    }
 
     let syncFrame = 0
     function scheduleSync() {
@@ -1146,33 +1576,184 @@ window.__ModuleLoader__.load({
       }
       return null
     }
-    function tintOf(color, active) {
-      if (typeof color !== 'string' || color.charAt(0) !== '#') return 'transparent'
-      const weight = isDarkTheme() ? (active ? 24 : 18) : (active ? 20 : 14)
-      return 'color-mix(in srgb, ' + color + ' ' + weight + '%, transparent)'
+    function tintOf(color, active, surface = '', opacity = 100) {
+      const weight = isDarkTheme() ? (active ? 30 : 18) : (active ? 24 : 14)
+      return workspaceColorOn(color, weight, surface, opacity)
     }
     function lineOf(color, active) {
       if (typeof color !== 'string' || color.charAt(0) !== '#') return 'transparent'
-      return 'color-mix(in srgb, ' + color + ' ' + (active ? 55 : 38) + '%, transparent)'
+      return 'color-mix(in srgb, ' + color + ' ' + (active ? 78 : 38) + '%, transparent)'
     }
-    function selectOf(color) {
-      if (typeof color !== 'string' || color.charAt(0) !== '#') return 'transparent'
-      return 'color-mix(in srgb, ' + color + ' ' + (isDarkTheme() ? 30 : 22) + '%, transparent)'
+    /* One main workspace plus its sub-workspaces is painted as one solid card:
+     * a coloured surface, a soft accent stripe and a crisp outline. */
+    function familyBgOf(color, surface = '', opacity = 100) {
+      const weight = isDarkTheme() ? 20 : 14
+      return workspaceColorOn(color, weight, surface, opacity)
+    }
+    function familyLineOf(color, surface = '', opacity = 100) {
+      return workspaceColorOn(color, 74, surface, opacity)
+    }
+    function familyBorderOf(color, surface = '', opacity = 100) {
+      return workspaceColorOn(color, 42, surface, opacity)
+    }
+    function selectOf(color, surface = '', opacity = 100) {
+      return workspaceColorOn(color, isDarkTheme() ? 36 : 26, surface, opacity)
+    }
+    function activeBgOf(color, surface = '', opacity = 100) {
+      return workspaceColorOn(color, isDarkTheme() ? 46 : 34, surface, opacity)
     }
     let groupCount = 0
+    const RELATION_ANIM_MS = 180
+    const RELATION_ANIM_EASING = 'cubic-bezier(0.2, 0, 0, 1)'
+    const relationHiddenTargets = new Map()
+    const relationHiddenAnimations = new Map()
+    function relationMotionAvailable(section) {
+      return typeof section.animate === 'function'
+        && typeof section.getBoundingClientRect === 'function'
+        && typeof window.getComputedStyle === 'function'
+    }
+    function cancelRelationAnimation(section) {
+      const animation = relationHiddenAnimations.get(section)
+      if (animation === undefined) return
+      relationHiddenAnimations.delete(section)
+      dropAttr(section, 'data-dws-relation-anim')
+      try { animation.cancel() } catch (error) { /* already finished */ }
+    }
+    function clearRelationHiddenState(section) {
+      cancelRelationAnimation(section)
+      relationHiddenTargets.delete(section)
+      dropAttr(section, 'data-dws-relation-hidden')
+    }
+    function resetRelationHiddenStates(sections) {
+      const nodes = new Set(sections)
+      for (const section of relationHiddenTargets.keys()) nodes.add(section)
+      for (const section of relationHiddenAnimations.keys()) nodes.add(section)
+      for (const section of nodes) clearRelationHiddenState(section)
+    }
+    function finishRelationAnimation(section, animation, hidden) {
+      if (relationHiddenAnimations.get(section) !== animation) return
+      relationHiddenAnimations.delete(section)
+      dropAttr(section, 'data-dws-relation-anim')
+      try { animation.cancel() } catch (error) { /* already finished */ }
+      if (hidden) {
+        /* The closing row kept its old card paint while fading; drop it once invisible. */
+        clearRelationProjection(section)
+        setAttr(section, 'data-dws-relation-hidden', '1')
+      } else {
+        dropAttr(section, 'data-dws-relation-hidden')
+      }
+    }
+    function playRelationAnimation(section, shouldHide) {
+      if (!relationMotionAvailable(section)) {
+        if (shouldHide) setAttr(section, 'data-dws-relation-hidden', '1')
+        else dropAttr(section, 'data-dws-relation-hidden')
+        return
+      }
+      cancelRelationAnimation(section)
+      const px = value => (Number.isFinite(value) ? Math.max(0, value) : 0)
+      if (shouldHide) {
+        const rect = section.getBoundingClientRect()
+        const computed = window.getComputedStyle(section)
+        const fromHeight = px(rect && rect.height)
+        const fromOpacity = Number.isFinite(parseFloat(computed.opacity)) ? parseFloat(computed.opacity) : 1
+        const fromTop = px(parseFloat(computed.marginTop))
+        const fromBottom = px(parseFloat(computed.marginBottom))
+        setAttr(section, 'data-dws-relation-hidden', '1')
+        if (fromHeight <= 0) return
+        setAttr(section, 'data-dws-relation-anim', 'closing')
+        const animation = section.animate([
+          { height: fromHeight + 'px', opacity: fromOpacity, marginTop: fromTop + 'px', marginBottom: fromBottom + 'px' },
+          { height: '0px', opacity: 0, marginTop: '0px', marginBottom: '0px' },
+        ], { duration: RELATION_ANIM_MS, easing: RELATION_ANIM_EASING, fill: 'forwards' })
+        relationHiddenAnimations.set(section, animation)
+        animation.addEventListener('finish', () => finishRelationAnimation(section, animation, true))
+        return
+      }
+      dropAttr(section, 'data-dws-relation-hidden')
+      setAttr(section, 'data-dws-relation-anim', 'opening')
+      const computed = window.getComputedStyle(section)
+      const rect = section.getBoundingClientRect()
+      const toHeight = px(rect && rect.height)
+      const toOpacity = Number.isFinite(parseFloat(computed.opacity)) ? parseFloat(computed.opacity) : 1
+      const toTop = px(parseFloat(computed.marginTop))
+      const toBottom = px(parseFloat(computed.marginBottom))
+      if (toHeight <= 0) {
+        dropAttr(section, 'data-dws-relation-anim')
+        return
+      }
+      const animation = section.animate([
+        { height: '0px', opacity: 0, marginTop: '0px', marginBottom: '0px' },
+        { height: toHeight + 'px', opacity: toOpacity, marginTop: toTop + 'px', marginBottom: toBottom + 'px' },
+      ], { duration: RELATION_ANIM_MS, easing: RELATION_ANIM_EASING, fill: 'forwards' })
+      relationHiddenAnimations.set(section, animation)
+      animation.addEventListener('finish', () => finishRelationAnimation(section, animation, false))
+    }
+    function applyRelationHiddenState(section, shouldHide) {
+      const knownState = relationHiddenTargets.has(section)
+      const wasHidden = relationHiddenTargets.get(section) === true
+      relationHiddenTargets.set(section, shouldHide)
+      if (!knownState || wasHidden === shouldHide) {
+        if (shouldHide) setAttr(section, 'data-dws-relation-hidden', '1')
+        else dropAttr(section, 'data-dws-relation-hidden')
+        return
+      }
+      playRelationAnimation(section, shouldHide)
+    }
     function clearRelationProjection(section) {
       dropAttr(section, 'data-dws-relation-parent')
       dropAttr(section, 'data-dws-relation-depth')
       dropAttr(section, 'data-dws-relation-child')
+      dropAttr(section, 'data-dws-relation-hidden')
+      dropAttr(section, 'data-dws-rel-family')
+      dropAttr(section, 'data-dws-rel-family-start')
+      dropAttr(section, 'data-dws-rel-family-end')
+      dropAttr(section, 'data-dws-rel-family-continued')
+      dropAttr(section, 'data-dws-rel-family-root')
       if (section.style.getPropertyValue('--dws-rel-line') !== '') section.style.removeProperty('--dws-rel-line')
       if (section.style.getPropertyValue('--dws-rel-depth') !== '') section.style.removeProperty('--dws-rel-depth')
+      if (section.style.getPropertyValue('--dws-family-bg') !== '') section.style.removeProperty('--dws-family-bg')
+      if (section.style.getPropertyValue('--dws-family-line') !== '') section.style.removeProperty('--dws-family-line')
+      if (section.style.getPropertyValue('--dws-family-border') !== '') section.style.removeProperty('--dws-family-border')
       if (section.style.order !== '') section.style.order = ''
     }
+    const RELATION_PROJECTION_ATTRS = [
+      'data-dws-relation-parent', 'data-dws-relation-depth', 'data-dws-relation-child',
+      'data-dws-rel-family', 'data-dws-rel-family-start', 'data-dws-rel-family-end',
+      'data-dws-rel-family-continued', 'data-dws-rel-family-root',
+    ]
+    const RELATION_PROJECTION_VARS = [
+      '--dws-rel-line', '--dws-rel-depth', '--dws-family-bg', '--dws-family-line', '--dws-family-border',
+    ]
+    function snapshotRelationProjection(section) {
+      const attrs = {}
+      for (const name of RELATION_PROJECTION_ATTRS) attrs[name] = section.getAttribute(name)
+      const vars = {}
+      for (const name of RELATION_PROJECTION_VARS) vars[name] = section.style.getPropertyValue(name)
+      return { attrs, vars, order: section.style.order }
+    }
+    function restoreRelationProjection(section, snapshot) {
+      if (snapshot === undefined) return
+      for (const [name, value] of Object.entries(snapshot.attrs)) {
+        if (value === null) dropAttr(section, name)
+        else setAttr(section, name, value)
+      }
+      for (const [name, value] of Object.entries(snapshot.vars)) {
+        if (value === '') section.style.removeProperty(name)
+        else section.style.setProperty(name, value)
+      }
+      section.style.order = snapshot.order
+    }
     function syncRelationLayout(sections) {
+      const surface = workspaceSurfaceColor()
       const known = new Map()
+      const projectionSnapshots = new Map()
       for (let index = 0; index < sections.length; index += 1) {
         const section = sections[index]
-        clearRelationProjection(section)
+        /* Keep the old family card paint on rows that are still fading out. */
+        if (section.getAttribute('data-dws-relation-anim') !== 'closing') {
+          projectionSnapshots.set(section, snapshotRelationProjection(section))
+          clearRelationProjection(section)
+        }
         const head = groupHead(section)
         if (head !== null && !known.has(head.workspaceId)) known.set(head.workspaceId, section)
       }
@@ -1181,24 +1762,102 @@ window.__ModuleLoader__.load({
         dropAttr(stale, 'data-dws-rel-flatten')
       }
       const items = workspaceItems()
-      const forest = relationForestOf(items, relationParents, false)
-      if (Object.keys(forest.customParents).length === 0 || known.size === 0) return
+      const forest = relationForestOf(items, relationParents, false, relationOrders)
+      const hasRelations = Object.keys(forest.customParents).length > 0
+      const hasOrders = Object.keys(relationOrders).some(key => Array.isArray(relationOrders[key])
+        && relationOrders[key].some(id => forest.map.has(id)))
+      if ((!hasRelations && !hasOrders) || known.size === 0) {
+        resetRelationHiddenStates(sections)
+        for (const section of sections) clearRelationProjection(section)
+        removeRelationToggles()
+        return
+      }
+      /* Collapsing a workspace in the sidebar hides its logical descendants:
+       * the sub-workspaces are painted by this plugin, so the native tree alone
+       * would leave them on screen underneath a collapsed parent. */
+      /* Native parents follow the host's own expand/collapse state. A leaf row
+       * reports aria-expanded="false" merely because its folder icon is closed,
+       * and has no host collapse action, so a leaf that owns logical children
+       * gets the plugin's explicit caret (default expanded, state persisted). */
+      const nativeParents = new Set()
+      for (const node of workspaceTreeOf(items, false).map.values()) {
+        if (typeof node.parent === 'string' && node.parent !== '') nativeParents.add(node.parent)
+      }
+      const togglingParents = new Set()
+      for (const [id, node] of forest.map) {
+        if (!known.has(id) || nativeParents.has(id)) continue
+        if (Array.isArray(node.children) && node.children.length > 0) togglingParents.add(id)
+      }
+      const collapsed = new Set()
+      for (const [id, section] of known) {
+        if (nativeParents.has(id)) {
+          const head = groupHead(section)
+          if (head !== null && head.row.getAttribute('aria-expanded') === 'false') collapsed.add(id)
+        } else if (togglingParents.has(id) && relationCollapsed.has(id)) {
+          collapsed.add(id)
+        }
+      }
+      const hidden = new Set()
+      if (collapsed.size > 0) {
+        for (const id of known.keys()) {
+          const seen = new Set()
+          let cursor = Object.prototype.hasOwnProperty.call(forest.effectiveParents, id) ? forest.effectiveParents[id] : null
+          while (typeof cursor === 'string' && cursor !== '' && !seen.has(cursor)) {
+            seen.add(cursor)
+            if (collapsed.has(cursor)) {
+              hidden.add(id)
+              break
+            }
+            cursor = Object.prototype.hasOwnProperty.call(forest.effectiveParents, cursor) ? forest.effectiveParents[cursor] : null
+          }
+        }
+      }
       const domRank = new Map()
       for (let index = 0; index < sections.length; index += 1) {
         const head = groupHead(sections[index])
         if (head !== null && !domRank.has(head.workspaceId)) domRank.set(head.workspaceId, index)
       }
       const rank = id => domRank.has(id) ? domRank.get(id) : sections.length + forest.order.findIndex(item => item.workspaceId === id)
+      const byPositionThenDom = parentKey => {
+        const list = Array.isArray(relationOrders[parentKey]) ? relationOrders[parentKey] : []
+        const position = id => {
+          const index = list.indexOf(id)
+          return index < 0 ? Number.MAX_SAFE_INTEGER : index
+        }
+        return (a, b) => {
+          const left = position(a.id)
+          const right = position(b.id)
+          if (left !== right) return left - right
+          return rank(a.id) - rank(b.id)
+        }
+      }
       const ordered = []
       const walk = (node, depth) => {
         ordered.push({ node, depth })
-        const children = node.children.slice().sort((a, b) => rank(a.id) - rank(b.id))
+        const children = node.children.slice().sort(byPositionThenDom(node.id))
         for (const child of children) walk(child, depth + 1)
       }
-      const roots = forest.roots.slice().sort((a, b) => rank(a.id) - rank(b.id))
+      const roots = forest.roots.slice().sort(byPositionThenDom(''))
       for (const root of roots) walk(root, 0)
+      const visible = ordered.filter(entry => known.has(entry.node.id) && !hidden.has(entry.node.id))
+      const knownSections = new Set(known.values())
+      for (const section of Array.from(relationHiddenTargets.keys())) {
+        if (!knownSections.has(section)) clearRelationHiddenState(section)
+      }
+      for (const section of Array.from(relationHiddenAnimations.keys())) {
+        if (!knownSections.has(section)) cancelRelationAnimation(section)
+      }
+      /* Rows that are about to fade out keep the card paint they had while visible. */
+      for (const [id, section] of known) {
+        if (relationHiddenTargets.has(section)
+          && relationHiddenTargets.get(section) === false
+          && hidden.has(id)
+          && relationMotionAvailable(section)) {
+          restoreRelationProjection(section, projectionSnapshots.get(section))
+        }
+      }
       let ordinal = 0
-      for (const { node, depth } of ordered) {
+      for (const { node, depth } of visible) {
         const section = known.get(node.id)
         if (section === undefined) continue
         ordinal += 1
@@ -1214,8 +1873,63 @@ window.__ModuleLoader__.load({
         const value = String(ordinal)
         if (section.style.order !== value) section.style.order = value
       }
+      /* A parent workspace becomes one card with its sub-workspaces: every
+       * visible member shares the root's solid colour, card outline and accent
+       * stripe, glued together without gaps. A parent whose children are all
+       * collapsed still keeps its own card so the parent never loses its shape. */
+      const familyRootOf = node => {
+        const seen = new Set()
+        let cursor = node
+        while (cursor.parent !== null && typeof cursor.parent === 'string' && !seen.has(cursor.parent)) {
+          seen.add(cursor.parent)
+          const parentNode = forest.map.get(cursor.parent)
+          if (parentNode === undefined) break
+          cursor = parentNode
+        }
+        return cursor.id
+      }
+      const groups = new Map()
+      for (const entry of visible) {
+        const rootId = familyRootOf(entry.node)
+        if (!known.has(rootId) || hidden.has(rootId)) continue
+        if (!groups.has(rootId)) groups.set(rootId, [])
+        groups.get(rootId).push(entry.node.id)
+      }
+      for (const [rootId, ids] of groups) {
+        const rootNode = forest.map.get(rootId)
+        const hasChildren = rootNode !== undefined && Array.isArray(rootNode.children) && rootNode.children.length > 0
+        if (ids.length < 2 && !hasChildren) continue
+        const color = effectiveEntry(rootId).color
+        for (let index = 0; index < ids.length; index += 1) {
+          const id = ids[index]
+          const section = known.get(id)
+          if (section === undefined) continue
+          const opacity = readWorkspaceOpacity(id)
+          const bg = familyBgOf(color, surface, opacity)
+          const line = familyLineOf(color, surface, opacity)
+          const border = familyBorderOf(color, surface, opacity)
+          setAttr(section, 'data-dws-rel-family', '1')
+          if (index === 0) {
+            setAttr(section, 'data-dws-rel-family-start', '1')
+            setAttr(section, 'data-dws-rel-family-root', '1')
+          }
+          if (index > 0) setAttr(section, 'data-dws-rel-family-continued', '1')
+          if (index === ids.length - 1) setAttr(section, 'data-dws-rel-family-end', '1')
+          if (section.style.getPropertyValue('--dws-family-bg') !== bg) section.style.setProperty('--dws-family-bg', bg)
+          if (section.style.getPropertyValue('--dws-family-line') !== line) section.style.setProperty('--dws-family-line', line)
+          if (section.style.getPropertyValue('--dws-family-border') !== border) section.style.setProperty('--dws-family-border', border)
+        }
+      }
+      /* Apply visibility last: an opening row must be measured after its final
+       * card paint and order are in place, otherwise the transition jumps. */
+      for (const [id, section] of known) applyRelationHiddenState(section, hidden.has(id))
       const pivot = sections.length > 0 ? sections[0] : null
-      if (pivot === null || pivot.parentElement === null) return
+      if (pivot === null || pivot.parentElement === null) {
+        resetRelationHiddenStates(sections)
+        for (const section of sections) clearRelationProjection(section)
+        removeRelationToggles()
+        return
+      }
       let common = pivot.parentElement
       while (common !== null && common !== document.body && common !== document.documentElement) {
         let containsAll = true
@@ -1227,7 +1941,12 @@ window.__ModuleLoader__.load({
         if (containsAll) break
         common = common.parentElement
       }
-      if (common === null || common === document.body) return
+      if (common === null || common === document.body) {
+        resetRelationHiddenStates(sections)
+        for (const section of sections) clearRelationProjection(section)
+        removeRelationToggles()
+        return
+      }
       setAttr(common, 'data-dws-rel-list', '1')
       for (const section of sections) {
         let cursor = section.parentElement
@@ -1236,11 +1955,82 @@ window.__ModuleLoader__.load({
           cursor = cursor.parentElement
         }
       }
+      const subCounts = new Map()
+      const countKnownDescendants = node => {
+        let total = 0
+        for (const child of node.children) {
+          total += countKnownDescendants(child) + (known.has(child.id) ? 1 : 0)
+        }
+        subCounts.set(node.id, total)
+        return total
+      }
+      for (const root of forest.roots) countKnownDescendants(root)
+      syncRelationToggles(known, togglingParents, collapsed, subCounts)
+    }
+    function clearRelationToggle(node) {
+      dropAttr(node, 'data-dws-ws-toggle')
+      dropAttr(node, 'data-dws-toggle-glyph')
+      dropAttr(node, 'data-dws-toggle-expanded')
+      dropAttr(node, 'data-dws-toggle-count')
+      dropAttr(node, 'title')
+      if (node.style.getPropertyValue('--dws-count-bg') !== '') node.style.removeProperty('--dws-count-bg')
+      if (node.style.getPropertyValue('--dws-count-fg') !== '') node.style.removeProperty('--dws-count-fg')
+      for (const badge of node.querySelectorAll('[data-dws-ws-count]')) badge.remove()
+    }
+    function removeRelationToggles() {
+      for (const node of document.querySelectorAll('[data-dws-ws-toggle]')) {
+        if (node.className === 'dws-wsToggle') node.remove()
+        else clearRelationToggle(node)
+      }
+    }
+    /* The collapse caret lives on the workspace avatar itself: no separate
+     * button beside the icon. Hovering or clicking the avatar uses the
+     * caret's expand/collapse action. */
+    function syncRelationToggles(known, togglingParents, collapsed, subCounts) {
+      const wantedAvatars = new Set()
+      for (const id of togglingParents) {
+        const section = known.get(id)
+        if (section === undefined) continue
+        const head = groupHead(section)
+        if (head === null) continue
+        const avatar = folderSpan(head.row)
+        if (avatar === null || avatar === undefined) continue
+        wantedAvatars.add(avatar)
+        setAttr(avatar, 'data-dws-ws-toggle', id)
+        const isCollapsed = collapsed.has(id)
+        const expandedText = isCollapsed ? 'false' : 'true'
+        setAttr(avatar, 'data-dws-toggle-expanded', expandedText)
+        const label = translate(isCollapsed ? 'relation.expand' : 'relation.collapse')
+        setAttr(avatar, 'aria-label', label)
+        setAttr(avatar, 'title', label)
+        setAttr(avatar, 'data-dws-toggle-glyph', isCollapsed ? '▸' : '▾')
+        const count = subCounts instanceof Map && subCounts.has(id) ? subCounts.get(id) : 0
+        const countEntry = effectiveEntry(id)
+        const countBg = typeof countEntry.color === 'string' && countEntry.color !== '' ? countEntry.color : '#4C8DFF'
+        setVar(avatar, '--dws-count-bg', countBg)
+        setVar(avatar, '--dws-count-fg', luminanceOf(countBg) > 0.55 ? '#101418' : '#ffffff')
+        setAttr(avatar, 'data-dws-toggle-count', String(count))
+        let badge = avatar.querySelector('[data-dws-ws-count]')
+        if (badge === null || badge === undefined) {
+          badge = document.createElement('span')
+          badge.className = 'dws-wsCount'
+          badge.setAttribute('data-dws-ws-count', '1')
+          badge.setAttribute('aria-hidden', 'true')
+          avatar.appendChild(badge)
+        }
+        const countText = String(count)
+        if (badge.textContent !== countText) badge.textContent = countText
+      }
+      for (const node of document.querySelectorAll('[data-dws-ws-toggle]')) {
+        if (node.className === 'dws-wsToggle') node.remove()
+        else if (!wantedAvatars.has(node)) clearRelationToggle(node)
+      }
     }
 
     function syncGroups() {
       const sections = groupSections()
       groupCount = sections.length
+      const surface = workspaceSurfaceColor()
       for (const section of sections) {
         const head = groupHead(section)
         if (head === null) {
@@ -1249,18 +2039,22 @@ window.__ModuleLoader__.load({
           if (section.style.getPropertyValue('--dws-group-tint') !== '') section.style.removeProperty('--dws-group-tint')
           if (section.style.getPropertyValue('--dws-group-line') !== '') section.style.removeProperty('--dws-group-line')
           if (section.style.getPropertyValue('--dws-group-select') !== '') section.style.removeProperty('--dws-group-select')
+          if (section.style.getPropertyValue('--dws-group-active-bg') !== '') section.style.removeProperty('--dws-group-active-bg')
           continue
         }
         const entry = effectiveEntry(head.workspaceId)
+        const opacity = readWorkspaceOpacity(head.workspaceId)
         const active = isActiveFolder(folderSpan(head.row))
-        const tint = tintOf(entry.color, active)
-        const line = lineOf(entry.color, active)
-        const select = selectOf(entry.color)
+        const tint = tintOf(entry.color, active, surface, opacity)
+        const line = workspaceColorOn(entry.color, active ? 78 : 38, surface, opacity)
+        const select = selectOf(entry.color, surface, opacity)
+        const activeBg = activeBgOf(entry.color, surface, opacity)
         setAttr(section, 'data-dws-group', '1')
         setAttr(section, 'data-dws-group-active', active ? '1' : '0')
         if (section.style.getPropertyValue('--dws-group-tint') !== tint) section.style.setProperty('--dws-group-tint', tint)
         if (section.style.getPropertyValue('--dws-group-line') !== line) section.style.setProperty('--dws-group-line', line)
         if (section.style.getPropertyValue('--dws-group-select') !== select) section.style.setProperty('--dws-group-select', select)
+        if (section.style.getPropertyValue('--dws-group-active-bg') !== activeBg) section.style.setProperty('--dws-group-active-bg', activeBg)
       }
       syncRelationLayout(sections)
       for (const legacy of document.querySelectorAll('[data-dws-running-panel]')) legacy.remove()
@@ -1320,6 +2114,7 @@ window.__ModuleLoader__.load({
       '#4C8DFF', '#228BE6', '#15AABF', '#12B886', '#40C057', '#9AA3B2']
     let followColorOverrides = null
     let followPaletteOpen = false
+    let pendingFollowReset = null
     function normalizeFollowColor(value) {
       if (typeof value !== 'string') return null
       const text = value.trim().toLowerCase()
@@ -1377,6 +2172,39 @@ window.__ModuleLoader__.load({
         const reset = row.querySelector('[data-dws-follow-color-reset]')
         if (reset !== null) reset.disabled = overrides[kind] === undefined
       }
+    }
+    function applyWorkspaceOpacityUI(panel, workspaceId) {
+      if (panel === null || panel === undefined) return
+      const opacity = readWorkspaceOpacity(workspaceId)
+      const activeElement = typeof document !== 'undefined' ? document.activeElement : null
+      for (const row of panel.querySelectorAll('[data-dws-opacity-row]')) {
+        const input = row.querySelector('[data-dws-opacity-input]')
+        if (input !== null) {
+          if (activeElement !== input) input.value = String(opacity)
+          input.setAttribute('aria-valuetext', String(opacity) + '%')
+          input.style.setProperty('--dws-opacity-fill', String(opacity) + '%')
+        }
+        const value = row.querySelector('[data-dws-opacity-value]')
+        if (value !== null) value.textContent = String(opacity) + '%'
+        const reset = row.querySelector('[data-dws-opacity-reset]')
+        if (reset !== null) reset.disabled = opacity === DEFAULT_WORKSPACE_OPACITY
+      }
+    }
+    function setWorkspaceOpacity(workspaceId, value) {
+      if (typeof workspaceId !== 'string' || workspaceId === '') return DEFAULT_WORKSPACE_OPACITY
+      const map = readWorkspaceOpacityMap()
+      const previous = readWorkspaceOpacity(workspaceId)
+      if (hasOwn(map, '*')) {
+        const legacy = map['*']
+        delete map['*']
+        materializeLegacyWorkspaceOpacity(workspaceId, legacy)
+      }
+      const next = normalizeWorkspaceOpacity(value)
+      if (next === DEFAULT_WORKSPACE_OPACITY) delete map[workspaceId]
+      else map[workspaceId] = next
+      writeWorkspaceOpacityMap()
+      if (next !== previous) scheduleSync()
+      return next
     }
     function refreshFollowColors() {
       applyFollowColors(document.querySelector('[' + FOLLOW_PANEL_ATTR + ']'))
@@ -1543,7 +2371,13 @@ window.__ModuleLoader__.load({
       const layers = []
       let node = anchor
       while (node !== null && node !== undefined && node !== document.documentElement) {
-        const parsed = cssColorChannels(window.getComputedStyle(node).backgroundColor)
+        let background = ''
+        try {
+          background = typeof window.getComputedStyle === 'function'
+            ? window.getComputedStyle(node).backgroundColor
+            : ''
+        } catch (error) { /* detached node */ }
+        const parsed = cssColorChannels(background)
         if (parsed !== null && parsed[3] > 0.005) layers.push(parsed)
         node = node.parentElement
       }
@@ -1554,6 +2388,12 @@ window.__ModuleLoader__.load({
         out = [0, 1, 2].map(k => Math.round(layer[k] * alpha + out[k] * (1 - alpha)))
       }
       return 'rgb(' + out.join(', ') + ')'
+    }
+    function workspaceSurfaceColor() {
+      if (typeof document === 'undefined') return defaultWorkspaceSurface()
+      if (typeof document.querySelector !== 'function') return defaultWorkspaceSurface()
+      const anchor = followAnchor()
+      return followSurfaceColor(anchor !== null && anchor !== undefined ? anchor : document.body)
     }
     /* Fireworks inside every unread followed item. One shared timer drives all
      * connected canvases; a canvas whose item leaves the DOM is no longer drawn
@@ -1808,6 +2648,7 @@ window.__ModuleLoader__.load({
       const signature = JSON.stringify({
         collapsed,
         paletteOpen,
+        pendingFollowReset,
         lang: translate('followTitle'),
         total,
         groups: FOLLOW_GROUPS.map(kind => (groups.get(kind) || []).map(e => [e.id, e.title, e.where, e.tag, e.active, e.color, e.textColor])),
@@ -1857,8 +2698,8 @@ window.__ModuleLoader__.load({
       colorsBtn.className = 'dws-followColorsBtn'
       colorsBtn.setAttribute('data-dws-follow-palette', '1')
       colorsBtn.setAttribute('aria-expanded', paletteOpen ? 'true' : 'false')
-      colorsBtn.setAttribute('aria-label', translate('followColors'))
-      colorsBtn.setAttribute('title', translate('followColors'))
+      colorsBtn.setAttribute('aria-label', translate('appearance.title'))
+      colorsBtn.setAttribute('title', translate('appearance.title'))
       colorsBtn.textContent = '🎨'
       headRow.appendChild(colorsBtn)
       panel.appendChild(headRow)
@@ -1867,7 +2708,7 @@ window.__ModuleLoader__.load({
         palette.className = 'dws-followPalette'
         palette.setAttribute('data-dws-follow-palette-panel', '1')
         palette.setAttribute('role', 'group')
-        palette.setAttribute('aria-label', translate('followColors'))
+        palette.setAttribute('aria-label', translate('appearance.title'))
         for (const kind of FOLLOW_GROUPS) {
           const current = followColorOf(kind)
           const row = document.createElement('div')
@@ -1883,11 +2724,37 @@ window.__ModuleLoader__.load({
           const reset = document.createElement('button')
           reset.type = 'button'
           reset.className = 'dws-followColorReset'
-          reset.setAttribute('data-dws-follow-color-reset', kind)
-          reset.textContent = translate('followResetColor')
           reset.disabled = readFollowColorOverrides()[kind] === undefined
+          reset.setAttribute('data-dws-follow-color-reset', kind)
+          reset.textContent = readFollowColorOverrides()[kind] === undefined ? translate('followResetColor') : (pendingFollowReset === kind ? translate('confirm.again') : translate('followResetColor'))
           top.appendChild(reset)
           row.appendChild(top)
+          if (pendingFollowReset === kind) {
+            const confirm = document.createElement('div')
+            confirm.className = 'dws-confirmBar'
+            confirm.setAttribute('data-dws-follow-confirm', kind)
+            confirm.setAttribute('role', 'alert')
+            const confirmText = document.createElement('p')
+            confirmText.className = 'dws-confirmText'
+            confirmText.textContent = translate('confirm.followReset')
+            const confirmActions = document.createElement('div')
+            confirmActions.className = 'dws-confirmActions'
+            const cancel = document.createElement('button')
+            cancel.type = 'button'
+            cancel.className = 'dws-btn dws-small'
+            cancel.setAttribute('data-dws-follow-reset-cancel', '1')
+            cancel.textContent = translate('confirm.cancel')
+            const ok = document.createElement('button')
+            ok.type = 'button'
+            ok.className = 'dws-btn dws-small dws-btnPrimary'
+            ok.setAttribute('data-dws-follow-reset-ok', kind)
+            ok.textContent = translate('confirm.ok')
+            confirmActions.appendChild(cancel)
+            confirmActions.appendChild(ok)
+            confirm.appendChild(confirmText)
+            confirm.appendChild(confirmActions)
+            row.appendChild(confirm)
+          }
           const swatches = document.createElement('div')
           swatches.className = 'dws-followColorSwatches'
           row.appendChild(swatches)
@@ -2671,6 +3538,10 @@ window.__ModuleLoader__.load({
       return h('span', { className: className, style, 'aria-hidden': 'true' }, icon !== null ? icon : '●')
     }
 
+    /* One compact appearance card. Every editable part of the preview is the
+     * control: the icon, title and colour chips each expand an inline bubble
+     * below the preview, with the parent card still visible. Picking a preset
+     * applies immediately and folds the bubble back so the result is visible. */
     function DialogCard({ payload, workspaces }) {
       const entry = effectiveEntry(payload.workspaceId)
       const items = Array.isArray(workspaces) ? workspaces : []
@@ -2679,28 +3550,121 @@ window.__ModuleLoader__.load({
       const parentId = parentWorkspaceIdOf(payload.workspaceId)
       const parentFound = parentId === null ? null : (items.find(item => item !== null && item !== undefined && item.workspaceId === parentId) || null)
       const parentLabel = parentFound === null ? '' : workspaceItemTitle(parentFound)
+      const forest = relationForestOf(items, relationParents, false, relationOrders)
+      const currentNode = forest.map.get(payload.workspaceId) || null
+      const childCount = currentNode === null ? 0 : currentNode.children.length
+      const heroTitle = payload.displayTitle || payload.workspaceId
+      const [expanded, setExpanded] = React.useState(null)
       const [colorText, setColorText] = React.useState(entry.color || '#4C8DFF')
       const [textColorText, setTextColorText] = React.useState(entry.textColor || '')
-      const [busyTool, setBusyTool] = React.useState(null)
       const [toolMessage, setToolMessage] = React.useState({ kind: '', text: '' })
-      React.useEffect(() => { setColorText(entry.color || '#4C8DFF') }, [entry.color])
-      React.useEffect(() => { setTextColorText(entry.textColor || '') }, [entry.textColor])
+      const [pendingConfirm, setPendingConfirm] = React.useState(null)
+      const [colorError, setColorError] = React.useState(false)
+      const [textColorError, setTextColorError] = React.useState(false)
+      const [opacity, setOpacity] = React.useState(readWorkspaceOpacity(payload.workspaceId))
+      React.useEffect(() => { setColorText(entry.color || '#4C8DFF'); setColorError(false) }, [entry.color])
+      React.useEffect(() => { setTextColorText(entry.textColor || ''); setTextColorError(false) }, [entry.textColor])
+      React.useEffect(() => {
+        setOpacity(readWorkspaceOpacity(payload.workspaceId))
+        setExpanded(null)
+        setPendingConfirm(null)
+        setColorError(false)
+        setTextColorError(false)
+        setToolMessage({ kind: '', text: '' })
+      }, [payload.workspaceId])
+      React.useEffect(() => {
+        if (pendingConfirm !== 'reset') return undefined
+        const cancel = () => setPendingConfirm(null)
+        dialogCancelPending = cancel
+        return () => { if (dialogCancelPending === cancel) dialogCancelPending = null }
+      }, [pendingConfirm])
       const apply = (patch) => {
         updateEntry(payload.workspaceId, patch)
         scheduleSync()
       }
+      const rootPayload = { workspaceId: payload.workspaceId, displayTitle: payload.displayTitle, path }
+      const togglePanel = (name) => {
+        setPendingConfirm(null)
+        setToolMessage({ kind: '', text: '' })
+        setExpanded(current => current === name ? null : name)
+      }
+      const applyChoice = (patch) => {
+        apply(patch)
+        setPendingConfirm(null)
+        setExpanded(null)
+        setToolMessage({ kind: '', text: '' })
+      }
+      const changeOpacity = (value) => {
+        const next = normalizeWorkspaceOpacity(value)
+        setWorkspaceOpacity(payload.workspaceId, next)
+        setOpacity(next)
+        setExpanded(null)
+        setPendingConfirm(null)
+      }
+      const resetAppearance = () => {
+        apply({ icon: null, color: null, textColor: null, inheritBg: null, inheritText: null })
+        setWorkspaceOpacity(payload.workspaceId, DEFAULT_WORKSPACE_OPACITY)
+        setOpacity(DEFAULT_WORKSPACE_OPACITY)
+        setExpanded(null)
+        setPendingConfirm(null)
+        setToolMessage({ kind: '', text: '' })
+      }
+      const changeTextColor = (value, inherit) => {
+        apply({ textColor: value, inheritText: inherit })
+        setPendingConfirm(null)
+      }
+      const resetConfirm = pendingConfirm === 'reset' ? h('div', {
+        className: 'dws-confirmModal',
+        'data-dws-reset-backdrop': '1',
+        onClick: event => { event.stopPropagation(); setPendingConfirm(null) },
+      }, h('div', {
+        className: 'dws-confirmDialog',
+        role: 'alertdialog',
+        'aria-modal': 'true',
+        'aria-labelledby': 'dws-reset-confirm-title',
+        'aria-describedby': 'dws-reset-confirm-desc',
+        'data-dws-reset-confirm': '1',
+        onClick: event => event.stopPropagation(),
+      },
+      h('h3', { className: 'dws-confirmTitle', id: 'dws-reset-confirm-title' }, translate('confirm.resetTitle')),
+      h('p', { className: 'dws-confirmDesc', id: 'dws-reset-confirm-desc' }, translate('confirm.reset')),
+      h('div', { className: 'dws-confirmDialogActions' },
+        h('button', {
+          type: 'button',
+          className: 'dws-btn',
+          autoFocus: true,
+          'data-dws-confirm-cancel': 'reset',
+          onClick: () => setPendingConfirm(null),
+        }, translate('confirm.cancel')),
+        h('button', {
+          type: 'button',
+          className: 'dws-btn dws-btnDanger',
+          'data-dws-confirm-ok': 'reset',
+          onClick: () => { setPendingConfirm(null); resetAppearance() },
+        }, translate('reset')),
+      ))) : null
+      const openChildren = () => openDialog({
+        mode: 'manage',
+        workspaceId: payload.workspaceId,
+        parentId: payload.workspaceId,
+        path,
+        displayTitle: payload.displayTitle,
+        originDialog: rootPayload,
+      })
       const commitColor = (value) => {
         const next = normalizeHex(value)
         if (next === null) return false
+        setColorError(false)
         apply({ color: next, inheritBg: null })
         setColorText(next)
         return true
       }
       const commitTextColor = (value) => {
         const trimmed = String(value === null || value === undefined ? '' : value).trim()
-        if (trimmed === '') { apply({ textColor: null, inheritText: null }); setTextColorText(''); return true }
+        if (trimmed === '') { setTextColorError(false); apply({ textColor: null, inheritText: null }); setTextColorText(''); return true }
         const next = normalizeHex(trimmed)
         if (next === null) return false
+        setTextColorError(false)
         apply({ textColor: next, inheritText: null })
         setTextColorText(next)
         return true
@@ -2708,25 +3672,9 @@ window.__ModuleLoader__.load({
       const applyAutoColor = () => {
         const color = autoColorFor(payload.workspaceId)
         apply({ color, textColor: readableTextColor(color), inheritBg: null, inheritText: null })
+        setPendingConfirm(null)
         setToolMessage({ kind: 'ok', text: translate('autoColorDone') })
-      }
-      const applyAutoColorAll = () => {
-        updateEntries(autoColorPatches(workspaceItems().length > 0 ? workspaceItems() : items))
-        scheduleSync()
-        setToolMessage({ kind: 'ok', text: translate('autoColorAllDone') })
-      }
-      const runAutoSort = async () => {
-        if (busyTool !== null) return
-        setBusyTool('sort')
-        setToolMessage({ kind: '', text: '' })
-        try {
-          await autoSortWorkspaces()
-          setToolMessage({ kind: 'ok', text: translate('autoSortDone') })
-        } catch (error) {
-          setToolMessage({ kind: 'error', text: translate('autoSortFailed') + ' ' + errorText(error) })
-        } finally {
-          setBusyTool(null)
-        }
+        setExpanded(null)
       }
       const iconCell = (icon) =>
         h('button', {
@@ -2735,7 +3683,7 @@ window.__ModuleLoader__.load({
           className: 'dws-cell',
           'aria-pressed': entry.icon === icon ? 'true' : 'false',
           'aria-label': translate('iconOption') + ' ' + icon,
-          onClick: () => apply({ icon: entry.icon === icon ? null : icon }),
+          onClick: () => applyChoice({ icon: entry.icon === icon ? null : icon }),
         }, icon)
       const colorCell = (color) =>
         h('button', {
@@ -2746,7 +3694,7 @@ window.__ModuleLoader__.load({
           'aria-label': translate('color.' + color.id),
           title: translate('color.' + color.id),
           style: { background: color.value, color: color.value },
-          onClick: () => apply({ color: entry.color === color.value ? null : color.value, inheritBg: null }),
+          onClick: () => { setColorError(false); applyChoice({ color: entry.color === color.value ? null : color.value, inheritBg: null }) },
         })
       const textColorCell = (color) =>
         h('button', {
@@ -2757,155 +3705,324 @@ window.__ModuleLoader__.load({
           'aria-label': translate('textColor') + ' ' + translate('color.' + color.id),
           title: translate('color.' + color.id),
           style: { background: color.value, color: color.value },
-          onClick: () => apply({ textColor: entry.textColor === color.value ? null : color.value, inheritText: null }),
+          onClick: () => { setTextColorError(false); applyChoice({ textColor: entry.textColor === color.value ? null : color.value, inheritText: null }) },
         })
+      const textSummary = entry.inheritText && parentId !== null
+        ? translate('inherit')
+        : (entry.textColor || translate('textColor.default'))
+      const cardStyle = entry.color ? { '--dws-accent': entry.color, '--dws-on-accent': luminanceOf(entry.color) > 0.55 ? '#101418' : '#ffffff' } : undefined
+      const closeButton = h('button', {
+        type: 'button',
+        className: 'dws-iconBtn',
+        'aria-label': translate('dialog.close'),
+        title: translate('dialog.close'),
+        onClick: () => {
+          if (dialogCancelPending !== null) {
+            const cancel = dialogCancelPending
+            dialogCancelPending = null
+            cancel()
+            return
+          }
+          closeDialog()
+        },
+      }, '×')
+
+      const panelTitle = expanded === 'icon' ? translate('appearance.editIcon')
+        : expanded === 'color' ? translate('appearance.editColor')
+          : expanded === 'text' ? translate('appearance.editText') : translate('tools')
+      let panelBody = null
+      if (expanded === 'icon') {
+        panelBody = h('div', { className: 'dws-inlineSection', 'data-dws-inline-section': 'icon' },
+          h('div', { className: 'dws-label' }, translate('icon')),
+          h('div', { className: 'dws-grid', 'data-dws-icon-grid': '1' }, withCurrentIcon(entry.icon).map(iconCell)),
+        )
+      } else if (expanded === 'color') {
+        panelBody = h('div', { className: 'dws-inlineSection', 'data-dws-inline-section': 'color' },
+          h('div', { className: 'dws-label' }, translate('color')),
+          h('div', { className: 'dws-cells', 'data-dws-color-grid': 'main' }, COLORS.map(colorCell)),
+          h('div', { className: 'dws-customBlock' },
+            h('div', { className: 'dws-custom' },
+              h('input', {
+                type: 'color',
+                className: 'dws-colorPicker',
+                value: /^#[0-9A-Fa-f]{6}$/.test(entry.color || '') ? entry.color : '#4C8DFF',
+                'aria-label': translate('customColor'),
+                title: translate('customColor'),
+                onChange: event => { commitColor(event.target.value) },
+              }),
+              h('input', {
+                type: 'text',
+                className: 'dws-customInput',
+                value: colorText,
+                placeholder: translate('hexPlaceholder'),
+                'aria-label': translate('customColor'),
+                'aria-invalid': colorError ? 'true' : 'false',
+                spellCheck: false,
+                onChange: event => {
+                  const value = event.target.value
+                  setColorText(value)
+                  const next = normalizeHex(value)
+                  if (next !== null) { setColorError(false); apply({ color: next, inheritBg: null }) }
+                  else setColorError(true)
+                },
+                onBlur: event => { if (!commitColor(event.target.value)) setColorError(true) },
+                onKeyDown: event => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault()
+                    if (commitColor(event.currentTarget.value)) { event.currentTarget.blur(); setExpanded(null) }
+                  }
+                },
+              }),
+            ),
+            colorError ? h('p', { className: 'dws-fieldError', role: 'alert', 'data-dws-color-error': '1' }, translate('colorInvalid')) : null,
+          ),
+        )
+      } else if (expanded === 'text') {
+        panelBody = h('div', { className: 'dws-inlineSection', 'data-dws-inline-section': 'text' },
+          h('div', { className: 'dws-label dws-sectionTitle' },
+            h('span', null, translate('textColor')),
+            h('button', {
+              type: 'button',
+              className: 'dws-btn dws-small',
+              'aria-pressed': entry.textColor === null && !entry.inheritText ? 'true' : 'false',
+              'data-dws-text-default': '1',
+              onClick: () => { setTextColorError(false); applyChoice({ textColor: null, inheritText: null }) },
+            }, translate('textColor.default')),
+          ),
+          h('div', { className: 'dws-cells', 'data-dws-color-grid': 'text' }, COLORS.map(textColorCell)),
+          h('div', { className: 'dws-customBlock' },
+            h('div', { className: 'dws-custom' },
+              h('input', {
+                type: 'color',
+                className: 'dws-colorPicker',
+                value: /^#[0-9A-Fa-f]{6}$/.test(entry.textColor || '') ? entry.textColor : readableTextColor(entry.color || '#4C8DFF'),
+                'aria-label': translate('customTextColor'),
+                title: translate('customTextColor'),
+                onChange: event => {
+                  const next = normalizeHex(event.target.value)
+                  if (next !== null) { changeTextColor(next, null); setTextColorError(false); setTextColorText(next) }
+                },
+              }),
+              h('input', {
+                type: 'text',
+                className: 'dws-customInput',
+                value: textColorText,
+                placeholder: translate('hexPlaceholder'),
+                'aria-label': translate('customTextColor'),
+                'aria-invalid': textColorError ? 'true' : 'false',
+                spellCheck: false,
+                onChange: event => {
+                  const value = event.target.value
+                  setTextColorText(value)
+                  const trimmed = value.trim()
+                  if (trimmed === '') { setTextColorError(false); changeTextColor(null, null); return }
+                  const next = normalizeHex(trimmed)
+                  if (next !== null) { setTextColorError(false); changeTextColor(next, null) }
+                  else setTextColorError(true)
+                },
+                onBlur: event => { if (!commitTextColor(event.target.value)) setTextColorError(true) },
+                onKeyDown: event => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault()
+                    if (commitTextColor(event.currentTarget.value)) { event.currentTarget.blur(); setExpanded(null) }
+                  }
+                },
+              }),
+            ),
+            textColorError ? h('p', { className: 'dws-fieldError', role: 'alert', 'data-dws-color-error': '2' }, translate('colorInvalid')) : null,
+          ),
+          parentId !== null
+            ? h('div', { className: 'dws-inheritBlock' },
+                h('div', { className: 'dws-label' }, translate('inherit') + (parentLabel !== '' ? ' · ' + parentLabel : '')),
+                h('div', { className: 'dws-inherit' },
+                  h('button', {
+                    type: 'button',
+                    className: 'dws-toggle',
+                    'aria-pressed': entry.inheritBg ? 'true' : 'false',
+                    onClick: () => apply({ inheritBg: entry.inheritBg ? null : true }),
+                  }, translate('inheritBg')),
+                  h('button', {
+                    type: 'button',
+                    className: 'dws-toggle',
+                    'aria-pressed': entry.inheritText ? 'true' : 'false',
+                    onClick: () => { setTextColorError(false); apply({ inheritText: entry.inheritText ? null : true }) },
+                  }, translate('inheritText')),
+                ),
+                h('p', { className: 'dws-hint' }, translate('inheritHint')),
+              )
+            : null,
+        )
+      } else if (expanded === 'tools') {
+        panelBody = h('div', { className: 'dws-inlineSection', 'data-dws-inline-section': 'tools' },
+          h('div', { className: 'dws-tools' },
+            h('button', {
+              type: 'button',
+              className: 'dws-btn dws-small',
+              'data-dws-auto-color': '1',
+              onClick: applyAutoColor,
+            }, translate('autoColor')),
+          ),
+          h('p', { className: 'dws-hint' }, translate('tools.hint')),
+        )
+      }
+      const inlineBubble = expanded !== null && panelBody !== null ? h('div', {
+        className: 'dws-inlineBubble',
+        'data-dws-inline-panel': expanded,
+        'data-dws-inline-bubble': '1',
+        id: 'dws-inline-panel',
+        role: 'region',
+        'aria-label': panelTitle,
+      }, panelBody) : null
+
+      let surface = defaultWorkspaceSurface()
+      try {
+        surface = workspaceSurfaceColor() || surface
+      } catch (error) {
+        surface = defaultWorkspaceSurface()
+      }
+      const previewBg = entry.color ? familyBgOf(entry.color, surface, opacity) : surface
+      const previewBorder = entry.color ? familyBorderOf(entry.color, surface, opacity) : 'var(--dsw-alias-border-l2, rgba(128,128,128,.24))'
+      const previewStyle = { background: previewBg, borderColor: previewBorder }
+      if (entry.textColor) previewStyle.color = entry.textColor
+
       return h('div', {
-        className: 'dws-card',
+        className: 'dws-card dws-dialogCard',
+        'data-dws-dialog': 'appearance',
         tabIndex: -1,
         role: 'dialog',
         'aria-modal': 'true',
         'aria-label': translate('title'),
-        style: entry.color ? { '--dws-accent': entry.color, '--dws-on-accent': luminanceOf(entry.color) > 0.55 ? '#101418' : '#ffffff' } : undefined,
+        style: cardStyle,
         onClick: event => event.stopPropagation(),
       },
-      h('div', { className: 'dws-head' },
-        h('h2', { className: 'dws-title' }, translate('title')),
-        h('p', { className: 'dws-sub' }, payload.displayTitle || payload.workspaceId),
-      ),
-      h('div', { className: 'dws-label' }, translate('icon')),
-      h('div', { className: 'dws-grid' }, withCurrentIcon(entry.icon).map(iconCell)),
-      h('div', { className: 'dws-label' }, translate('color')),
-      h('div', { className: 'dws-cells' }, COLORS.map(colorCell)),
-      h('div', { className: 'dws-custom' },
-        h('input', {
-          type: 'color',
-          className: 'dws-colorPicker',
-          value: /^#[0-9A-Fa-f]{6}$/.test(entry.color || '') ? entry.color : '#4C8DFF',
-          'aria-label': translate('customColor'),
-          title: translate('customColor'),
-          onChange: event => commitColor(event.target.value),
-        }),
-        h('input', {
-          type: 'text',
-          className: 'dws-customInput',
-          value: colorText,
-          placeholder: translate('hexPlaceholder'),
-          'aria-label': translate('customColor'),
-          'aria-invalid': normalizeHex(colorText) === null ? 'true' : 'false',
-          spellCheck: false,
-          onChange: event => {
-            const value = event.target.value
-            setColorText(value)
-            const next = normalizeHex(value)
-            if (next !== null) apply({ color: next, inheritBg: null })
+      h('div', { className: 'dws-cardHero', 'data-dws-live-preview': '1', style: previewStyle },
+        h('div', { className: 'dws-heroTop' },
+          h('button', {
+            type: 'button',
+            className: 'dws-heroIconBtn',
+            'data-dws-inline-trigger': 'icon',
+            'data-dws-inline-icon': '1',
+            'aria-expanded': expanded === 'icon' ? 'true' : 'false',
+            'aria-label': translate('appearance.editIcon') + ': ' + (entry.icon || translate('icon.auto')),
+            title: translate('appearance.editIcon'),
+            onClick: () => togglePanel('icon'),
+          }, h(Badge, { entry, size: 34 })),
+          h('div', { className: 'dws-identityText dws-heroText' },
+            h('h2', { className: 'dws-title dws-heroTitle' },
+              h('button', {
+                type: 'button',
+                className: 'dws-heroTitleBtn',
+                'data-dws-inline-trigger': 'text',
+                'data-dws-inline-title': '1',
+                'aria-expanded': expanded === 'text' ? 'true' : 'false',
+                'aria-label': translate('appearance.editText') + ': ' + textSummary,
+                title: translate('appearance.editText'),
+                onClick: () => togglePanel('text'),
+              }, heroTitle),
+            ),
+            h('p', { className: 'dws-sub' }, translate('dialog.subtitle')),
+          ),
+          closeButton,
+        ),
+        h('div', { className: 'dws-heroMeta' },
+          h('button', {
+            type: 'button',
+            className: 'dws-metaChip',
+            'data-dws-inline-trigger': 'color',
+            'data-dws-inline-color': '1',
+            'aria-expanded': expanded === 'color' ? 'true' : 'false',
+            title: translate('appearance.editColor') + ': ' + (entry.color || '#4C8DFF'),
+            onClick: () => togglePanel('color'),
           },
-          onBlur: event => { if (!commitColor(event.target.value)) setColorText(entry.color || '#4C8DFF') },
-          onKeyDown: event => { if (event.key === 'Enter') { event.preventDefault(); if (commitColor(event.currentTarget.value)) event.currentTarget.blur() } },
-        }),
+          h('span', { className: 'dws-metaSwatch', 'aria-hidden': 'true', style: { background: entry.color || '#4C8DFF' } }),
+          h('span', null, translate('color') + ' '), h('span', { className: 'dws-metaValue' }, entry.color || '#4C8DFF')),
+          h('button', {
+            type: 'button',
+            className: 'dws-metaChip',
+            'data-dws-inline-trigger': 'text',
+            'data-dws-inline-text': '1',
+            'aria-expanded': expanded === 'text' ? 'true' : 'false',
+            title: translate('appearance.editText') + ': ' + textSummary,
+            onClick: () => togglePanel('text'),
+          }, h('span', { className: 'dws-metaGlyph', 'aria-hidden': 'true' }, 'Aa'), h('span', { className: 'dws-metaValue' }, textSummary)),
+          h('button', {
+            type: 'button',
+            className: 'dws-metaChip',
+            'data-dws-inline-trigger': 'tools',
+            'data-dws-inline-tools': '1',
+            'aria-expanded': expanded === 'tools' ? 'true' : 'false',
+            title: translate('tools.hint'),
+            onClick: () => togglePanel('tools'),
+          }, h('span', { className: 'dws-metaGlyph', 'aria-hidden': 'true' }, '✦'), h('span', null, translate('tools'))),
+        ),
       ),
-      h('div', { className: 'dws-label dws-sectionTitle' },
-        h('span', null, translate('textColor')),
+      inlineBubble,
+      toolMessage.text !== '' ? h('p', {
+        className: 'dws-inlineStatus ' + (toolMessage.kind === 'error' ? 'dws-error' : 'dws-ok'),
+        role: toolMessage.kind === 'error' ? 'alert' : 'status',
+        'data-dws-inline-status': '1',
+      }, toolMessage.text) : null,
+      h('section', { className: 'dws-panel dws-entryPanel', 'data-dws-section': 'overview', 'aria-label': translate('appearance.title') },
+        h('div', { className: 'dws-opacityRow', 'data-dws-opacity-row': '1' },
+          h('div', { className: 'dws-opacityTop' },
+            h('span', { className: 'dws-opacityLabel' }, translate('opacity.label')),
+            h('span', { className: 'dws-opacityValue', 'data-dws-opacity-value': '1' }, String(opacity) + '%'),
+            h('button', {
+              type: 'button',
+              className: 'dws-followColorReset',
+              'data-dws-opacity-reset': '1',
+              'aria-label': translate('opacity.reset'),
+              title: translate('opacity.reset'),
+              disabled: opacity === DEFAULT_WORKSPACE_OPACITY,
+              onClick: () => changeOpacity(DEFAULT_WORKSPACE_OPACITY),
+            }, translate('reset')),
+          ),
+          h('input', {
+            type: 'range',
+            className: 'dws-opacityRange',
+            min: 0,
+            max: 100,
+            step: 5,
+            value: opacity,
+            'data-dws-opacity-input': '1',
+            'aria-label': translate('opacity.label'),
+            'aria-valuetext': String(opacity) + '%',
+            title: translate('opacity.hint'),
+            style: { '--dws-opacity-fill': String(opacity) + '%' },
+            onChange: event => changeOpacity(event.target.value),
+          }),
+          h('span', { className: 'dws-opacityHint' }, translate('opacity.hint')),
+        ),
         h('button', {
           type: 'button',
-          className: 'dws-btn dws-small',
-          'aria-pressed': entry.textColor === null && !entry.inheritText ? 'true' : 'false',
-          onClick: () => apply({ textColor: null, inheritText: null }),
-        }, translate('textColor.default')),
+          className: 'dws-entryRow',
+          'data-dws-manage-children': '1',
+          onClick: () => { setPendingConfirm(null); setExpanded(null); openChildren() },
+        },
+        h('span', { className: 'dws-entryPreview', 'aria-hidden': 'true' }, h('span', { className: 'dws-entryGlyph' }, '☰')),
+        h('span', { className: 'dws-entryText' },
+          h('span', { className: 'dws-entryTitle' }, translate('sub.title')),
+          h('span', { className: 'dws-entrySummary' }, childCount === 0 ? translate('sub.empty') : String(childCount) + ' ' + translate('sub.count')),
+        ),
+        h('span', { className: 'dws-entryAction', 'data-dws-entry-action': 'children', 'aria-hidden': 'true' }, '›')),
       ),
-      h('div', { className: 'dws-cells' }, COLORS.map(textColorCell)),
-      h('div', { className: 'dws-custom' },
-        h('input', {
-          type: 'color',
-          className: 'dws-colorPicker',
-          value: /^#[0-9A-Fa-f]{6}$/.test(entry.textColor || '') ? entry.textColor : readableTextColor(entry.color || '#4C8DFF'),
-          'aria-label': translate('customTextColor'),
-          title: translate('customTextColor'),
-          onChange: event => {
-            const next = normalizeHex(event.target.value)
-            if (next !== null) { apply({ textColor: next, inheritText: null }); setTextColorText(next) }
-          },
-        }),
-        h('input', {
-          type: 'text',
-          className: 'dws-customInput',
-          value: textColorText,
-          placeholder: translate('hexPlaceholder'),
-          'aria-label': translate('customTextColor'),
-          'aria-invalid': textColorText.trim() !== '' && normalizeHex(textColorText) === null ? 'true' : 'false',
-          spellCheck: false,
-          onChange: event => {
-            const value = event.target.value
-            setTextColorText(value)
-            const next = normalizeHex(value)
-            if (next !== null) apply({ textColor: next, inheritText: null })
-          },
-          onBlur: event => { if (!commitTextColor(event.target.value)) setTextColorText(entry.textColor || '') },
-          onKeyDown: event => { if (event.key === 'Enter') { event.preventDefault(); if (commitTextColor(event.currentTarget.value)) event.currentTarget.blur() } },
-        }),
-      ),
-      parentId !== null
-        ? h('div', { className: 'dws-inheritBlock' },
-            h('div', { className: 'dws-label' }, translate('inherit') + (parentLabel !== '' ? ' · ' + parentLabel : '')),
-            h('div', { className: 'dws-inherit' },
-              h('button', {
-                type: 'button',
-                className: 'dws-toggle',
-                'aria-pressed': entry.inheritBg ? 'true' : 'false',
-                onClick: () => apply({ inheritBg: entry.inheritBg ? null : true }),
-              }, translate('inheritBg')),
-              h('button', {
-                type: 'button',
-                className: 'dws-toggle',
-                'aria-pressed': entry.inheritText ? 'true' : 'false',
-                onClick: () => apply({ inheritText: entry.inheritText ? null : true }),
-              }, translate('inheritText')),
-            ),
-            h('p', { className: 'dws-hint' }, translate('inheritHint')),
-          )
-        : null,
-      h('div', { className: 'dws-label' }, translate('tools')),
-      h('div', { className: 'dws-tools' },
-        h('button', { type: 'button', className: 'dws-btn dws-small', onClick: applyAutoColor }, translate('autoColor')),
-        h('button', { type: 'button', className: 'dws-btn dws-small', onClick: applyAutoColorAll }, translate('autoColorAll')),
-        h('button', { type: 'button', className: 'dws-btn dws-small', disabled: busyTool !== null, onClick: runAutoSort }, busyTool === 'sort' ? translate('autoSorting') : translate('autoSort')),
-      ),
-      toolMessage.text !== ''
-        ? h('p', { className: toolMessage.kind === 'error' ? 'dws-error' : 'dws-ok', role: toolMessage.kind === 'error' ? 'alert' : 'status' }, toolMessage.text)
-        : null,
-      h('div', { className: 'dws-preview' },
-        h(Badge, { entry, size: 22, className: 'dws-previewBadge' }),
-        h('span', { className: 'dws-previewText', style: entry.textColor ? { color: entry.textColor } : undefined }, payload.displayTitle || payload.workspaceId),
-      ),
-      path !== ''
-        ? h('div', { className: 'dws-label dws-sectionTitle' },
-            h('span', null, translate('sub.title')),
-            h('div', { className: 'dws-subActions' },
-              h('button', {
-                type: 'button',
-                className: 'dws-btn dws-small',
-                onClick: () => openDialog({ mode: 'create', workspaceId: payload.workspaceId, parentId: payload.workspaceId, path, displayTitle: payload.displayTitle }),
-              }, translate('sub.create')),
-              h('button', {
-                type: 'button',
-                className: 'dws-btn dws-small',
-                onClick: () => openDialog({ mode: 'manage', workspaceId: payload.workspaceId, parentId: payload.workspaceId, path, displayTitle: payload.displayTitle }),
-              }, translate('sub.manage')),
-            ),
-          )
-        : null,
       h('p', { className: 'dws-hint' }, translate('hint')),
-      h('div', { className: 'dws-foot' },
+      h('div', { className: 'dws-foot dws-appearanceFoot' },
         h('button', {
           type: 'button',
-          className: 'dws-btn',
-          onClick: () => apply({ icon: null, color: null, textColor: null, inheritBg: null, inheritText: null }),
-        }, translate('reset')),
+          className: 'dws-btn dws-resetLink',
+          'data-dws-reset': '1',
+          'aria-haspopup': 'dialog',
+          'aria-expanded': pendingConfirm === 'reset' ? 'true' : 'false',
+          onClick: () => setPendingConfirm('reset'),
+        }, translate('resetAppearance')),
         h('button', {
           type: 'button',
           className: 'dws-btn dws-btnPrimary',
           onClick: closeDialog,
         }, translate('done')),
-      ))
+      ),
+      resetConfirm)
     }
 
     /* Manage sub-workspaces under one Project: create a child folder, rename
@@ -2917,7 +4034,19 @@ window.__ModuleLoader__.load({
       const parent = items.find(item => item !== null && item !== undefined && item.workspaceId === parentId) || null
       const parentPath = typeof payload.path === 'string' && payload.path !== '' ? payload.path : (parent !== null && typeof parent.path === 'string' ? parent.path : '')
       const info = childrenOfWorkspace(workspaces, parentId, parentPath)
+      const forest = relationForestOf(items, relationParents, false, relationOrders)
+      const currentNode = forest.map.get(parentId) || null
+      const childNodes = currentNode === null ? [] : currentNode.children
       const parentTitle = payload.displayTitle || (parent !== null && (parent.title || parent.workspaceId)) || payload.workspaceId
+      const originDialog = payload.originDialog !== null && typeof payload.originDialog === 'object' ? payload.originDialog : null
+      const managerPayload = {
+        mode: 'manage',
+        workspaceId: payload.workspaceId,
+        parentId,
+        path: parentPath,
+        displayTitle: payload.displayTitle,
+        originDialog,
+      }
       const [name, setName] = React.useState('')
       const [busy, setBusy] = React.useState(null)
       const [renaming, setRenaming] = React.useState(null)
@@ -2925,6 +4054,14 @@ window.__ModuleLoader__.load({
       const [removing, setRemoving] = React.useState(null)
       const [message, setMessage] = React.useState({ kind: '', text: '' })
       const report = (kind, text) => setMessage({ kind, text })
+      const openCreate = (targetId, targetPath, targetTitle) => openDialog({
+        mode: 'create',
+        workspaceId: targetId,
+        parentId: targetId,
+        path: targetPath,
+        displayTitle: targetTitle,
+        originDialog: managerPayload,
+      })
       const submitCreate = async (event) => {
         if (event) event.preventDefault()
         const value = name.trim()
@@ -2993,19 +4130,30 @@ window.__ModuleLoader__.load({
           setBusy(null)
         }
       }
+      const detachChild = (child) => {
+        if (busy !== null) return
+        try {
+          moveWorkspaceRelation(child.id, null, true)
+          setRemoving(null)
+          report('ok', translate('sub.detached'))
+        } catch (error) {
+          report('error', translate('sub.failed') + ' ' + relationErrorText(error))
+        }
+      }
       const startRename = (item) => {
         setRenaming(item.workspaceId)
         setRenameValue(baseNameOf(item.path || '') || item.title || '')
         report('', '')
       }
-      const row = ({ item, depth }) => {
-        const label = item.title || baseNameOf(item.path || '') || item.workspaceId
+      const row = (child) => {
+        const item = child.item
+        const label = child.title || item.title || baseNameOf(item.path || '') || item.workspaceId
         const isRenaming = renaming === item.workspaceId
         const isRemoving = removing === item.workspaceId
         return h('div', {
           key: item.workspaceId,
           className: 'dws-treeRow',
-          style: { paddingLeft: Math.min(depth, 6) * 14 + 'px' },
+          'data-dws-child-id': item.workspaceId,
         },
         h('div', { className: 'dws-row' },
           isRenaming
@@ -3033,15 +4181,17 @@ window.__ModuleLoader__.load({
                   key: 'create',
                   type: 'button',
                   className: 'dws-btn dws-small',
-                  onClick: () => openDialog({ mode: 'create', workspaceId: payload.workspaceId, parentId: item.workspaceId, path: item.path, displayTitle: item.title || baseNameOf(item.path || '') }),
+                  onClick: () => openCreate(item.workspaceId, item.path, label),
                 }, translate('sub.create')),
                 h('button', { key: 'rename', type: 'button', className: 'dws-btn dws-small', onClick: () => startRename(item) }, translate('sub.rename')),
+                h('button', { key: 'detach', type: 'button', className: 'dws-btn dws-small', disabled: busy !== null, onClick: () => detachChild(child) }, translate('sub.removeFromParent')),
                 h('button', { key: 'remove', type: 'button', className: 'dws-btn dws-small dws-danger', disabled: busy !== null, onClick: () => removeItem(item) }, isRemoving ? translate('sub.confirmRemove') : translate('sub.remove')),
               ],
         ))
       }
       return h('div', {
         className: 'dws-card',
+        'data-dws-dialog': mode,
         tabIndex: -1,
         role: 'dialog',
         'aria-modal': 'true',
@@ -3052,7 +4202,17 @@ window.__ModuleLoader__.load({
         h('h2', { className: 'dws-title' }, mode === 'create' ? translate('sub.createTitle') : translate('sub.manageTitle')),
         h('p', { className: 'dws-sub' }, parentTitle),
       ),
-      h('p', { className: 'dws-hint' }, translate('sub.viewHint')),
+      mode === 'manage'
+        ? h('div', { className: 'dws-row' },
+            h('p', { className: 'dws-hint dws-grow' }, translate('sub.viewHint')),
+            h('button', {
+              type: 'button',
+              className: 'dws-btn dws-small',
+              'data-dws-create-child': '1',
+              onClick: () => openCreate(parentId, info.path || parentPath, parentTitle),
+            }, translate('sub.create')),
+          )
+        : h('p', { className: 'dws-hint' }, translate('sub.createHint')),
       mode === 'create'
         ? h('form', { className: 'dws-row', onSubmit: submitCreate },
             h('input', {
@@ -3064,18 +4224,26 @@ window.__ModuleLoader__.load({
             }),
             h('button', { type: 'submit', className: 'dws-btn dws-btnPrimary', disabled: busy !== null }, busy === 'create' ? translate('sub.working') : translate('sub.create')),
           )
-        : null,
-      mode === 'create'
-        ? h('p', { className: 'dws-hint' }, translate('sub.createHint'))
-        : h('div', { className: 'dws-list' },
-            info.children.length === 0
-              ? h('p', { className: 'dws-empty' }, translate('sub.empty'))
-              : info.children.map(row),
+        : h('div', { className: 'dws-list', 'data-dws-children': '1' },
+            childNodes.length === 0
+              ? h('div', { className: 'dws-emptyState' },
+                  h('p', { className: 'dws-empty' }, translate('sub.empty')),
+                  h('button', {
+                    type: 'button',
+                    className: 'dws-btn dws-btnPrimary',
+                    'data-dws-empty-create': '1',
+                    onClick: () => openCreate(parentId, info.path || parentPath, parentTitle),
+                  }, translate('sub.create')),
+                )
+              : childNodes.map(row),
           ),
       message.text !== ''
         ? h('p', { className: message.kind === 'error' ? 'dws-error' : 'dws-ok', role: message.kind === 'error' ? 'alert' : 'status' }, message.text)
         : null,
       h('div', { className: 'dws-foot' },
+        originDialog !== null
+          ? h('button', { type: 'button', className: 'dws-btn', onClick: () => openDialog(originDialog) }, translate('sub.back'))
+          : null,
         h('button', { type: 'button', className: 'dws-btn dws-btnPrimary', onClick: closeDialog }, translate('done')),
       ))
     }
@@ -3229,19 +4397,26 @@ window.__ModuleLoader__.load({
       }, [])
       const workspaces = workspaceItems()
       const current = dialog
+      const layers = []
+      let nested = current
+      while (nested !== null && nested !== undefined && layers.length < 8) {
+        layers.unshift(nested)
+        nested = nested.originDialog !== null && typeof nested.originDialog === 'object' ? nested.originDialog : null
+      }
       React.useEffect(() => {
         if (current === null) return undefined
-        const card = document.querySelector('.dws-card')
+        const card = document.querySelector('.dws-layerTop .dws-card')
         if (card !== null && typeof card.focus === 'function') card.focus()
         const onKey = event => {
           if (event.key === 'Escape') {
             event.preventDefault()
             event.stopPropagation()
+            if (dialogCancelPending !== null) { const cancel = dialogCancelPending; dialogCancelPending = null; cancel(); return }
             closeDialog()
             return
           }
           if (event.key !== 'Tab') return
-          const dialogCard = document.querySelector('.dws-card')
+          const dialogCard = document.querySelector('.dws-layerTop .dws-card')
           if (dialogCard === null) return
           const focusables = dialogCard.querySelectorAll('button, [href], input, select, textarea')
           if (focusables.length === 0) return
@@ -3258,16 +4433,19 @@ window.__ModuleLoader__.load({
         document.addEventListener('keydown', onKey, true)
         return () => document.removeEventListener('keydown', onKey, true)
       }, [current])
-      const children = []
-      if (current !== null) {
-        children.push(h('div', {
-          key: 'backdrop',
-          className: 'dws-backdrop',
-          style: { pointerEvents: 'auto' },
-          onClick: closeDialog,
-        }, h(current.mode === 'relation' ? RelationCard : (current.mode === 'create' || current.mode === 'manage' ? ManagerCard : DialogCard), { payload: current, workspaces })))
-      }
-      return h('div', { className: 'dws-root', style: { pointerEvents: 'none' } }, children)
+      const children = layers.map((payload, index) => {
+        const top = index === layers.length - 1
+        const Card = payload.mode === 'relation' ? RelationCard : (payload.mode === 'create' || payload.mode === 'manage' ? ManagerCard : DialogCard)
+        return h('div', {
+          key: 'layer-' + index,
+          className: 'dws-layer' + (top ? ' dws-layerTop' : ''),
+          'data-dws-layer': top ? 'top' : 'origin',
+          'aria-hidden': top ? undefined : 'true',
+          style: top ? { pointerEvents: 'auto' } : { pointerEvents: 'none' },
+          onClick: top ? () => { if (dialogCancelPending !== null) { const cancel = dialogCancelPending; dialogCancelPending = null; cancel(); return } closeDialog() } : undefined,
+        }, h(Card, { payload, workspaces }))
+      })
+      return h('div', { className: 'dws-root' + (layers.length > 1 ? ' dws-stacked' : ''), style: { pointerEvents: 'none' } }, children)
     }
 
     /* A seat-rendered chip for the Session header: it names the Project the open
@@ -3384,14 +4562,101 @@ window.__ModuleLoader__.load({
         childList: true,
         subtree: true,
         attributes: true,
-        attributeFilter: ['class', 'data-row-key', 'style', 'aria-selected'],
+        attributeFilter: ['class', 'data-row-key', 'style', 'aria-selected', 'aria-expanded'],
       })
       return observer
+    }
+
+    /* ---------------------------------------------------- drag between workspaces */
+    let relationDrag = null
+    const dropMarkers = new Set()
+    function clearDropMarkers() {
+      for (const section of dropMarkers) dropAttr(section, 'data-dws-drop')
+      dropMarkers.clear()
+    }
+    function dropSectionOf(target) {
+      if (target === null || target === undefined || typeof target.closest !== 'function') return null
+      const row = target.closest('[data-row-key]')
+      if (row === null) return null
+      const workspaceId = rowWorkspaceId(row)
+      if (workspaceId === null) return null
+      const section = row.closest('div[class*="' + GROUP_CLASS + '"]')
+      if (section === null) return null
+      const head = groupHead(section)
+      if (head === null || head.row !== row) return null
+      return { workspaceId, row, section }
+    }
+    function relationDragIntent(event) {
+      if (relationDrag === null) return null
+      const hit = dropSectionOf(event.target)
+      if (hit === null || hit.workspaceId === relationDrag.sourceId) return null
+      const items = workspaceItems()
+      const forest = relationForestOf(items, relationParents, false)
+      if (relationDescendantIds(forest.effectiveParents, relationDrag.sourceId).has(hit.workspaceId)) return null
+      const rect = hit.row.getBoundingClientRect()
+      const height = rect.height > 0 ? rect.height : 1
+      const ratio = (event.clientY - rect.top) / height
+      // Top edge = sibling above, bottom edge = sibling below, middle = child.
+      const zone = ratio < 0.25 ? 'before' : (ratio > 0.75 ? 'after' : 'into')
+      const plan = relationDragPlan(items, relationParents, relationOrders, relationDrag.sourceId, hit.workspaceId, zone)
+      if (!plan.ok) return null
+      return { hit, zone, plan }
+    }
+    function onRelationDragStart(event) {
+      relationDrag = null
+      clearDropMarkers()
+      if (typeof event.target.closest === 'function' && event.target.closest('[data-dws-ws-toggle]') !== null) {
+        event.preventDefault()
+        return
+      }
+      const hit = dropSectionOf(event.target)
+      if (hit === null) return
+      relationDrag = { sourceId: hit.workspaceId }
+    }
+    function onRelationDragOver(event) {
+      if (relationDrag === null) return
+      // One of our workspace rows is being dragged: this plugin decides the
+      // drop, the native same-parent reorder must not also act on it.
+      event.stopPropagation()
+      const intent = relationDragIntent(event)
+      clearDropMarkers()
+      if (intent === null) {
+        if (event.dataTransfer) {
+          try { event.dataTransfer.dropEffect = 'none' } catch (error) { /* readonly */ }
+        }
+        return
+      }
+      event.preventDefault()
+      if (event.dataTransfer) {
+        try { event.dataTransfer.dropEffect = 'move' } catch (error) { /* readonly */ }
+      }
+      setAttr(intent.hit.section, 'data-dws-drop', intent.zone)
+      dropMarkers.add(intent.hit.section)
+    }
+    function onRelationDrop(event) {
+      if (relationDrag === null) return
+      event.stopPropagation()
+      const intent = relationDragIntent(event)
+      clearDropMarkers()
+      relationDrag = null
+      if (intent === null) return
+      event.preventDefault()
+      try {
+        persistRelationDrag(intent.plan.parents, intent.plan.orders)
+      } catch (error) {
+        warn(error, 'drag workspace')
+      }
+    }
+    function onRelationDragEnd() {
+      relationDrag = null
+      clearDropMarkers()
     }
 
     function teardownDom() {
       closeSwitcher(false)
       stopFollowFireworks()
+      relationDrag = null
+      clearDropMarkers()
       if (syncFrame !== 0) {
         window.cancelAnimationFrame(syncFrame)
         syncFrame = 0
@@ -3410,14 +4675,18 @@ window.__ModuleLoader__.load({
           dropAttr(folder, 'data-dws-ring')
         }
       }
-      for (const section of groupSections()) {
+      const teardownSections = groupSections()
+      resetRelationHiddenStates(teardownSections)
+      for (const section of teardownSections) {
         dropAttr(section, 'data-dws-group')
         dropAttr(section, 'data-dws-group-active')
         section.style.removeProperty('--dws-group-tint')
         section.style.removeProperty('--dws-group-line')
         section.style.removeProperty('--dws-group-select')
+        section.style.removeProperty('--dws-group-active-bg')
         clearRelationProjection(section)
       }
+      removeRelationToggles()
       for (const node of document.querySelectorAll('[data-dws-rel-list], [data-dws-rel-flatten]')) {
         dropAttr(node, 'data-dws-rel-list')
         dropAttr(node, 'data-dws-rel-flatten')
@@ -3433,13 +4702,15 @@ window.__ModuleLoader__.load({
       for (const panel of document.querySelectorAll('[data-dws-follow-panel]')) panel.remove()
       followedSet = null
       followCollapsedValue = null
+      workspaceOpacityMap = null
       followColorOverrides = null
       followPaletteOpen = false
+      pendingFollowReset = null
     }
 
     const en = {
-      title: 'Project icon & color',
-      menu: 'Icon & color',
+      title: 'Workspace settings',
+      menu: 'Workspace settings',
       switchMenu: 'Projects',
       switchCurrent: 'Current project',
       switchHint: 'Click a project to open its most recent conversation; click + to start a new one.',
@@ -3450,7 +4721,22 @@ window.__ModuleLoader__.load({
       iconOption: 'Icon option',
       reset: 'Reset',
       done: 'Done',
-      hint: 'Every project gets a colour automatically; pick an icon or another colour to override it. The session block of every project in the sidebar is tinted with that colour. Stored on this machine only.',
+      hint: 'Changes save automatically on this machine and only apply to this workspace.',
+      'dialog.subtitle': 'Tap the icon, title or colour chips to edit — a choice folds straight back into this card.',
+      'appearance.iconColor': 'Icon and colour',
+      'appearance.editIcon': 'Change icon',
+      'appearance.editColor': 'Change workspace colour',
+      'appearance.editText': 'Change title text colour',
+      'appearance.edit': 'Edit',
+      'appearance.open': 'Open',
+      'appearance.manage': 'Manage',
+      'appearance.more': 'More appearance',
+      resetAppearance: 'Reset appearance…',
+      'preview.label': 'Sidebar preview',
+      colorInvalid: 'Enter a 6-digit hex color such as #F76707',
+      'confirm.resetTitle': 'Reset appearance?',
+      'dialog.close': 'Close',
+      'icon.auto': 'Automatic',
       textColor: 'Title text color',
       'textColor.default': 'Default',
       customColor: 'Custom color',
@@ -3479,7 +4765,21 @@ window.__ModuleLoader__.load({
       followColors: 'Group colours',
       followCustomColor: 'Custom colour',
       followResetColor: 'Reset to default',
-      tools: 'Utilities',
+      'appearance.title': 'Appearance',
+      'opacity.label': 'Workspace opacity',
+      'opacity.hint': '0% transparent · 100% opaque. Applies to this workspace only.',
+      'opacity.reset': 'Reset this workspace opacity to 100%',
+      tools: 'Auto colour',
+      'tools.summary': 'Pick a matching colour for this workspace',
+      'tools.hint': 'Only changes this workspace. Click once to apply and see it in the preview immediately.',
+      'confirm.ok': 'Confirm',
+      'confirm.cancel': 'Cancel',
+      'confirm.again': 'Click again to confirm',
+      'confirm.reset': 'This restores the icon, colour, title text colour and opacity of this workspace only.',
+      'confirm.opacity': 'Reset this workspace opacity to 100%?',
+      'confirm.textDefault': 'Restore the default title text colour for this workspace?',
+      'confirm.autoColor': 'Apply an automatic colour to this workspace only?',
+      'confirm.followReset': 'Reset this followed-conversation group colour to default?',
       autoColor: 'Auto color this project',
       autoColorAll: 'Auto color all projects',
       autoColorDone: 'Applied an automatic color.',
@@ -3495,7 +4795,11 @@ window.__ModuleLoader__.load({
       'sub.manage': 'Manage sub-workspaces',
       'sub.createTitle': 'New sub-workspace',
       'sub.manageTitle': 'Manage sub-workspaces',
-      'sub.viewHint': 'Sub-workspaces live inside this workspace. If the sidebar still shows workspaces flat, switch the grouping option to "Workspace tree" to see nested folders; anything added here appears right away.',
+      'sub.viewHint': 'Lists the workspaces directly under this one in the sidebar, including folders nested by path and workspaces attached as children. Removing a child only changes the sidebar hierarchy.',
+      'sub.count': 'sub-workspaces',
+      'sub.removeFromParent': 'Remove from hierarchy',
+      'sub.detached': 'Removed from the parent hierarchy. Folders and workspaces were kept.',
+      'sub.back': 'Back',
       'sub.createHint': 'Creates a folder inside this workspace and adds it as a sub-workspace. You can create more sub-workspaces inside it.',
       'sub.namePlaceholder': 'Folder name',
       'sub.working': 'Working…',
@@ -3548,6 +4852,8 @@ window.__ModuleLoader__.load({
       'relation.err.notChild': 'This workspace is already at the top level.',
       'relation.err.storage': 'Could not save the hierarchy on this machine. Nothing was changed; check browser storage and try again.',
       'relation.err.unknown': 'Could not save the hierarchy:',
+      'relation.collapse': 'Collapse sub-workspaces',
+      'relation.expand': 'Expand sub-workspaces',
       'color.blue': 'Blue',
       'color.sky': 'Sky',
       'color.cyan': 'Cyan',
@@ -3580,8 +4886,8 @@ window.__ModuleLoader__.load({
       'color.charcoal': 'Charcoal',
     }
     const zh = {
-      title: '项目图标与颜色',
-      menu: '图标与颜色',
+      title: '工作区设置',
+      menu: '工作区设置',
       switchMenu: '切换项目组',
       switchCurrent: '当前项目',
       switchHint: '点项目进入它的最新会话；点 ＋ 新建会话',
@@ -3592,7 +4898,22 @@ window.__ModuleLoader__.load({
       iconOption: '图标选项',
       reset: '恢复默认',
       done: '完成',
-      hint: '每个项目都会自动分到一个颜色，也可以换图标或换颜色。侧栏里每个项目的会话区域会用它自己的颜色淡淡着色。只保存在这台电脑上。',
+      hint: '改动会自动保存在本机，并且只对当前工作区生效。',
+      'dialog.subtitle': '点图标、标题或颜色即可修改，选完自动回到这张卡片。',
+      'appearance.iconColor': '图标与颜色',
+      'appearance.editIcon': '修改图标',
+      'appearance.editColor': '修改工作区颜色',
+      'appearance.editText': '修改标题文字颜色',
+      'appearance.edit': '编辑',
+      'appearance.open': '打开',
+      'appearance.manage': '管理',
+      'appearance.more': '更多外观',
+      resetAppearance: '恢复默认外观…',
+      'preview.label': '侧栏效果预览',
+      colorInvalid: '请输入 6 位十六进制颜色，如 #F76707',
+      'confirm.resetTitle': '恢复默认外观？',
+      'dialog.close': '关闭',
+      'icon.auto': '自动',
       textColor: '标题文字颜色',
       'textColor.default': '默认',
       customColor: '自定义颜色',
@@ -3621,7 +4942,21 @@ window.__ModuleLoader__.load({
       followColors: '分组颜色',
       followCustomColor: '自定义颜色',
       followResetColor: '恢复默认',
-      tools: '快捷工具',
+      'appearance.title': '外观设置',
+      'opacity.label': '工作区不透明度',
+      'opacity.hint': '0% 透明 · 100% 不透明。只作用于当前工作区。',
+      'opacity.reset': '恢复当前工作区透明度（100%）',
+      tools: '自动配色',
+      'tools.summary': '为当前工作区自动选色',
+      'tools.hint': '只改动当前工作区，点一下立即应用并显示在预览里。',
+      'confirm.ok': '确认',
+      'confirm.cancel': '取消',
+      'confirm.again': '再点一次确认',
+      'confirm.reset': '只会恢复当前工作区的图标、配色和透明度。',
+      'confirm.opacity': '把当前工作区的透明度恢复为 100%？',
+      'confirm.textDefault': '把当前工作区的标题文字颜色恢复默认？',
+      'confirm.autoColor': '只自动调整当前工作区的配色？',
+      'confirm.followReset': '把这组关注会话的颜色恢复默认？',
       autoColor: '自动调整当前配色',
       autoColorAll: '一键设置全部配色',
       autoColorDone: '已按工作区自动配色。',
@@ -3637,7 +4972,11 @@ window.__ModuleLoader__.load({
       'sub.manage': '管理子工作区',
       'sub.createTitle': '新建子工作区',
       'sub.manageTitle': '管理子工作区',
-      'sub.viewHint': '子工作区建在当前工作区内部。若侧栏仍按工作区平铺显示，请在侧栏视图选项里把分组方式切换为「按工作区树」，就能看到文件夹层层嵌套；这里新建后会立即出现。',
+      'sub.viewHint': '这里列出侧栏中直接挂在这个工作区下面的子工作区，包括按文件夹路径嵌套的和手动拖进来的。移出只调整侧栏层级，不会移动或删除文件夹。',
+      'sub.count': '个子工作区',
+      'sub.removeFromParent': '移出子工作区',
+      'sub.detached': '已移出：只解除了侧栏父子关系，文件夹和工作区都保留。',
+      'sub.back': '返回',
       'sub.createHint': '会在当前工作区内新建一个文件夹，并作为它的子工作区加入列表；之后还可以继续在子工作区里新建子工作区。',
       'sub.namePlaceholder': '文件夹名',
       'sub.working': '处理中…',
@@ -3690,6 +5029,8 @@ window.__ModuleLoader__.load({
       'relation.err.notChild': '这个工作区已经在顶层。',
       'relation.err.storage': '无法把层级保存到本机。没有做任何改动，请检查浏览器存储后重试。',
       'relation.err.unknown': '保存层级失败：',
+      'relation.collapse': '收起子工作区',
+      'relation.expand': '展开子工作区',
       'color.blue': '蓝',
       'color.sky': '天蓝',
       'color.cyan': '青',
@@ -3840,6 +5181,41 @@ window.__ModuleLoader__.load({
       followColors: en.followColors,
       followCustomColor: en.followCustomColor,
       followResetColor: en.followResetColor,
+      'appearance.title': en['appearance.title'],
+      'opacity.label': en['opacity.label'],
+      'opacity.hint': en['opacity.hint'],
+      'opacity.reset': en['opacity.reset'],
+      'confirm.ok': en['confirm.ok'],
+      'confirm.cancel': en['confirm.cancel'],
+      'confirm.again': en['confirm.again'],
+      'confirm.reset': en['confirm.reset'],
+      'confirm.opacity': en['confirm.opacity'],
+      'confirm.textDefault': en['confirm.textDefault'],
+      'confirm.autoColor': en['confirm.autoColor'],
+      'confirm.followReset': en['confirm.followReset'],
+      'dialog.subtitle': en['dialog.subtitle'],
+      'appearance.iconColor': en['appearance.iconColor'],
+      'appearance.editIcon': en['appearance.editIcon'],
+      'appearance.editColor': en['appearance.editColor'],
+      'appearance.editText': en['appearance.editText'],
+      'appearance.edit': en['appearance.edit'],
+      'appearance.open': en['appearance.open'],
+      'appearance.manage': en['appearance.manage'],
+      'appearance.more': en['appearance.more'],
+      resetAppearance: en.resetAppearance,
+      'preview.label': en['preview.label'],
+      colorInvalid: en.colorInvalid,
+      'confirm.resetTitle': en['confirm.resetTitle'],
+      'dialog.close': en['dialog.close'],
+      'icon.auto': en['icon.auto'],
+      tools: en.tools,
+      'tools.summary': en['tools.summary'],
+      'tools.hint': en['tools.hint'],
+      'sub.count': en['sub.count'],
+      'sub.removeFromParent': en['sub.removeFromParent'],
+      'sub.detached': en['sub.detached'],
+      'sub.back': en['sub.back'],
+      'sub.viewHint': en['sub.viewHint'],
     }
     /* Keep the existing non-Chinese catalogues readable by falling back to the
      * English relation dialog strings; en and zh above carry their own translations. */
@@ -3877,11 +5253,19 @@ window.__ModuleLoader__.load({
         const onClick = (event) => {
           if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
           if (typeof event.target.closest === 'function') {
+            const wsToggle = event.target.closest('[data-dws-ws-toggle]')
+            if (wsToggle !== null) {
+              event.preventDefault()
+              event.stopPropagation()
+              toggleRelationCollapsed(wsToggle.getAttribute('data-dws-ws-toggle'))
+              return
+            }
             const paletteToggle = event.target.closest('[data-dws-follow-palette]')
             if (paletteToggle !== null) {
               event.preventDefault()
               event.stopPropagation()
               followPaletteOpen = !followPaletteOpen
+              pendingFollowReset = null
               if (followPaletteOpen && followIsCollapsed()) {
                 followCollapsedValue = false
                 try { window.localStorage.setItem(FOLLOW_COLLAPSED_KEY, '0') } catch (error) { /* storage unavailable */ }
@@ -3900,7 +5284,32 @@ window.__ModuleLoader__.load({
             if (followReset !== null) {
               event.preventDefault()
               event.stopPropagation()
-              resetFollowColor(followReset.getAttribute('data-dws-follow-color-reset'))
+              const kind = followReset.getAttribute('data-dws-follow-color-reset')
+              if (pendingFollowReset === kind) {
+                pendingFollowReset = null
+                resetFollowColor(kind)
+                scheduleSync()
+              } else {
+                pendingFollowReset = kind
+                scheduleSync()
+              }
+              return
+            }
+            if (event.target.closest('[data-dws-follow-reset-cancel]') !== null) {
+              event.preventDefault()
+              event.stopPropagation()
+              pendingFollowReset = null
+              scheduleSync()
+              return
+            }
+            const followResetOk = event.target.closest('[data-dws-follow-reset-ok]')
+            if (followResetOk !== null) {
+              event.preventDefault()
+              event.stopPropagation()
+              const kind = followResetOk.getAttribute('data-dws-follow-reset-ok')
+              pendingFollowReset = null
+              resetFollowColor(kind)
+              scheduleSync()
               return
             }
             const followToggle = event.target.closest('[data-dws-follow-toggle]')
@@ -4007,24 +5416,19 @@ window.__ModuleLoader__.load({
               closeSwitcher(false)
             }
           }
-          const node = typeof event.target.closest === 'function' ? event.target.closest('[data-dws-glyph]') : null
-          if (node === null) return
-          const row = node.parentElement === null ? null : node.parentElement.closest('[data-row-key]')
-          if (row === null) return
-          const workspaceId = rowWorkspaceId(row)
-          if (workspaceId === null) return
-          const title = row.querySelector('[class*="_title"]')
-          event.preventDefault()
-          event.stopPropagation()
-          openDialog({ workspaceId, displayTitle: title === null ? undefined : title.textContent })
         }
         document.addEventListener('click', onClick, true)
+        document.addEventListener('dragstart', onRelationDragStart, true)
+        document.addEventListener('dragover', onRelationDragOver, true)
+        document.addEventListener('drop', onRelationDrop, true)
+        document.addEventListener('dragend', onRelationDragEnd, true)
         const onFollowColorInput = (event) => {
           const target = event.target
           if (target === null || target === undefined || typeof target.matches !== 'function') return
-          if (!target.matches('[data-dws-follow-color-input]')) return
           if (target.closest('[' + FOLLOW_PANEL_ATTR + ']') === null) return
-          setFollowColor(target.getAttribute('data-dws-follow-color-input'), target.value)
+          if (target.matches('[data-dws-follow-color-input]')) {
+            setFollowColor(target.getAttribute('data-dws-follow-color-input'), target.value)
+          }
         }
         document.addEventListener('input', onFollowColorInput, true)
         document.addEventListener('change', onFollowColorInput, true)
@@ -4095,6 +5499,10 @@ window.__ModuleLoader__.load({
         watchStore(workspaceService !== null && workspaceService !== undefined ? workspaceService.list : null, 'watch workspaces')
         return () => {
           document.removeEventListener('click', onClick, true)
+          document.removeEventListener('dragstart', onRelationDragStart, true)
+          document.removeEventListener('dragover', onRelationDragOver, true)
+          document.removeEventListener('drop', onRelationDrop, true)
+          document.removeEventListener('dragend', onRelationDragEnd, true)
           document.removeEventListener('input', onFollowColorInput, true)
           document.removeEventListener('change', onFollowColorInput, true)
           document.removeEventListener('keydown', onKeyDown, true)
@@ -4123,6 +5531,16 @@ window.__ModuleLoader__.load({
           h('circle', { cx: 6, cy: 9, r: 1.1, fill: 'currentColor' }),
           h('circle', { cx: 9.6, cy: 9, r: 1.1, fill: 'currentColor' }),
           h('circle', { cx: 12.4, cy: 9, r: 1.1, fill: 'currentColor' })))
+        yield ctx.slots.register({ name: 'contextMenu.icon', key: 'workspace.decorAdd' }, () =>
+          h('svg', {
+            width: 16,
+            height: 16,
+            viewBox: '0 0 16 16',
+            fill: 'none',
+            'aria-hidden': 'true',
+          },
+          h('path', { d: 'M2.5 4.5h4l1 1.5h6v7h-11z', stroke: 'currentColor', 'stroke-width': 1.2, 'stroke-linejoin': 'round' }),
+          h('path', { d: 'M10.5 8.8v4.2M8.4 10.9h4.2', stroke: 'currentColor', 'stroke-width': 1.3, 'stroke-linecap': 'round' })))
       })), 'workspace-decor: menu icon')
       ctx.effect(() => safe('context menu', () => ctx.contextMenus.register({
         id: 'workspace.decor',
@@ -4141,26 +5559,17 @@ window.__ModuleLoader__.load({
               run: () => openDialog(payload),
             },
             {
-              id: 'sub-workspace-manage',
-              label: t('sub.manage'),
-              run: () => openDialog({ ...payload, mode: 'manage' }),
-            },
-            {
-              id: 'workspace-move',
-              label: t('relation.menu'),
-              run: () => openDialog({ ...payload, mode: 'relation' }),
-            },
-            ...(Object.prototype.hasOwnProperty.call(relationForestOf(workspaceItems(), relationParents, false).effectiveParents, workspaceId)
-              ? [{
-                  id: 'workspace-move-root',
-                  label: t('relation.rootMenu'),
-                  run: () => openDialog({ ...payload, mode: 'relation', relationAction: 'detach' }),
-                }]
-              : []),
-            {
-              id: 'sub-workspace-create',
+              id: 'workspace-add-child',
               label: t('sub.create'),
-              run: () => openDialog({ ...payload, mode: 'create' }),
+              icon: { key: 'workspace.decorAdd' },
+              run: () => openDialog({
+                mode: 'create',
+                workspaceId,
+                parentId: workspaceId,
+                path,
+                displayTitle: title,
+                originDialog: { workspaceId, displayTitle: title, path },
+              }),
             },
           ]
         },

@@ -625,9 +625,14 @@ window.__ModuleLoader__.load({
       '[data-dws-ws-toggle]::after{content:attr(data-dws-toggle-glyph);position:absolute;right:-4px;bottom:-4px;',
       'width:11px;height:11px;display:flex;align-items:center;justify-content:center;border-radius:50%;',
       'background:var(--dws-accent-soft,rgba(128,128,128,.22));color:var(--dws-accent,currentColor);',
-      'font-size:8px;line-height:1;opacity:.82;pointer-events:none;transition:opacity .15s ease,transform .15s ease;}',
+      'font-size:8px;line-height:1;z-index:2;opacity:.82;pointer-events:none;transition:opacity .15s ease,transform .15s ease;}',
       '[data-dws-ws-toggle]:hover::after,[data-dws-ws-toggle]:focus-visible::after{opacity:1;transform:scale(1.15);}',
       '[data-dws-ws-toggle]:hover{background:var(--dws-accent-soft,rgba(128,128,128,.14));border-radius:6px;}',
+      '[data-dws-ws-toggle]:hover .dws-wsCount,[data-dws-ws-toggle]:focus-visible .dws-wsCount{display:flex;}',
+      '.dws-wsCount{position:absolute;inset:0;display:none;align-items:center;justify-content:center;border-radius:6px;',
+      'background:var(--dws-accent-soft,rgba(128,128,128,.18));color:var(--dws-accent,currentColor);',
+      'font-size:11px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-.02em;',
+      'pointer-events:none;z-index:1;}',
       '.dws-confirmBar{display:flex;flex-direction:column;gap:8px;padding:9px 10px;border-radius:8px;',
       'background:var(--dsw-alias-bg-l2,rgba(128,128,128,.12));border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.24));}',
       '.dws-confirmText{margin:0;font-size:11px;line-height:1.45;opacity:.85;}',
@@ -882,7 +887,9 @@ window.__ModuleLoader__.load({
       '[data-dws-rel-flatten="1"]{display:contents!important;}',
       '[data-dws-rel-list="1"] [data-dws-relation-child="1"]{padding-left:calc(var(--dws-rel-depth,0) * 14px);box-sizing:border-box;}',
       /* collapsing a workspace in the sidebar also hides its logical sub-workspaces */
-      '[data-dws-rel-list="1"] [data-dws-relation-hidden="1"]{display:none!important;}',
+      '[data-dws-rel-list="1"] [data-dws-relation-hidden="1"]:not([data-dws-relation-anim]){display:none!important;}',
+      '[data-dws-rel-list="1"] [data-dws-relation-anim]{box-sizing:border-box!important;overflow:hidden!important;',
+      'min-height:0!important;pointer-events:none!important;will-change:height,opacity;}',
       /* one parent workspace and all its sub-workspaces form a single card ---- */
       '[data-dws-rel-list="1"] [data-dws-rel-family="1"]{margin-top:0!important;margin-bottom:0!important;border-radius:0;',
       'background-color:var(--dws-family-bg,transparent)!important;transition:background .22s ease;',
@@ -1536,6 +1543,102 @@ window.__ModuleLoader__.load({
       return workspaceColorOn(color, isDarkTheme() ? 46 : 34, surface, opacity)
     }
     let groupCount = 0
+    const RELATION_ANIM_MS = 180
+    const RELATION_ANIM_EASING = 'cubic-bezier(0.2, 0, 0, 1)'
+    const relationHiddenTargets = new Map()
+    const relationHiddenAnimations = new Map()
+    function relationMotionAvailable(section) {
+      return typeof section.animate === 'function'
+        && typeof section.getBoundingClientRect === 'function'
+        && typeof window.getComputedStyle === 'function'
+    }
+    function cancelRelationAnimation(section) {
+      const animation = relationHiddenAnimations.get(section)
+      if (animation === undefined) return
+      relationHiddenAnimations.delete(section)
+      dropAttr(section, 'data-dws-relation-anim')
+      try { animation.cancel() } catch (error) { /* already finished */ }
+    }
+    function clearRelationHiddenState(section) {
+      cancelRelationAnimation(section)
+      relationHiddenTargets.delete(section)
+      dropAttr(section, 'data-dws-relation-hidden')
+    }
+    function resetRelationHiddenStates(sections) {
+      const nodes = new Set(sections)
+      for (const section of relationHiddenTargets.keys()) nodes.add(section)
+      for (const section of relationHiddenAnimations.keys()) nodes.add(section)
+      for (const section of nodes) clearRelationHiddenState(section)
+    }
+    function finishRelationAnimation(section, animation, hidden) {
+      if (relationHiddenAnimations.get(section) !== animation) return
+      relationHiddenAnimations.delete(section)
+      dropAttr(section, 'data-dws-relation-anim')
+      try { animation.cancel() } catch (error) { /* already finished */ }
+      if (hidden) {
+        /* The closing row kept its old card paint while fading; drop it once invisible. */
+        clearRelationProjection(section)
+        setAttr(section, 'data-dws-relation-hidden', '1')
+      } else {
+        dropAttr(section, 'data-dws-relation-hidden')
+      }
+    }
+    function playRelationAnimation(section, shouldHide) {
+      if (!relationMotionAvailable(section)) {
+        if (shouldHide) setAttr(section, 'data-dws-relation-hidden', '1')
+        else dropAttr(section, 'data-dws-relation-hidden')
+        return
+      }
+      cancelRelationAnimation(section)
+      const px = value => (Number.isFinite(value) ? Math.max(0, value) : 0)
+      if (shouldHide) {
+        const rect = section.getBoundingClientRect()
+        const computed = window.getComputedStyle(section)
+        const fromHeight = px(rect && rect.height)
+        const fromOpacity = Number.isFinite(parseFloat(computed.opacity)) ? parseFloat(computed.opacity) : 1
+        const fromTop = px(parseFloat(computed.marginTop))
+        const fromBottom = px(parseFloat(computed.marginBottom))
+        setAttr(section, 'data-dws-relation-hidden', '1')
+        if (fromHeight <= 0) return
+        setAttr(section, 'data-dws-relation-anim', 'closing')
+        const animation = section.animate([
+          { height: fromHeight + 'px', opacity: fromOpacity, marginTop: fromTop + 'px', marginBottom: fromBottom + 'px' },
+          { height: '0px', opacity: 0, marginTop: '0px', marginBottom: '0px' },
+        ], { duration: RELATION_ANIM_MS, easing: RELATION_ANIM_EASING, fill: 'forwards' })
+        relationHiddenAnimations.set(section, animation)
+        animation.addEventListener('finish', () => finishRelationAnimation(section, animation, true))
+        return
+      }
+      dropAttr(section, 'data-dws-relation-hidden')
+      setAttr(section, 'data-dws-relation-anim', 'opening')
+      const computed = window.getComputedStyle(section)
+      const rect = section.getBoundingClientRect()
+      const toHeight = px(rect && rect.height)
+      const toOpacity = Number.isFinite(parseFloat(computed.opacity)) ? parseFloat(computed.opacity) : 1
+      const toTop = px(parseFloat(computed.marginTop))
+      const toBottom = px(parseFloat(computed.marginBottom))
+      if (toHeight <= 0) {
+        dropAttr(section, 'data-dws-relation-anim')
+        return
+      }
+      const animation = section.animate([
+        { height: '0px', opacity: 0, marginTop: '0px', marginBottom: '0px' },
+        { height: toHeight + 'px', opacity: toOpacity, marginTop: toTop + 'px', marginBottom: toBottom + 'px' },
+      ], { duration: RELATION_ANIM_MS, easing: RELATION_ANIM_EASING, fill: 'forwards' })
+      relationHiddenAnimations.set(section, animation)
+      animation.addEventListener('finish', () => finishRelationAnimation(section, animation, false))
+    }
+    function applyRelationHiddenState(section, shouldHide) {
+      const knownState = relationHiddenTargets.has(section)
+      const wasHidden = relationHiddenTargets.get(section) === true
+      relationHiddenTargets.set(section, shouldHide)
+      if (!knownState || wasHidden === shouldHide) {
+        if (shouldHide) setAttr(section, 'data-dws-relation-hidden', '1')
+        else dropAttr(section, 'data-dws-relation-hidden')
+        return
+      }
+      playRelationAnimation(section, shouldHide)
+    }
     function clearRelationProjection(section) {
       dropAttr(section, 'data-dws-relation-parent')
       dropAttr(section, 'data-dws-relation-depth')
@@ -1553,12 +1656,44 @@ window.__ModuleLoader__.load({
       if (section.style.getPropertyValue('--dws-family-border') !== '') section.style.removeProperty('--dws-family-border')
       if (section.style.order !== '') section.style.order = ''
     }
+    const RELATION_PROJECTION_ATTRS = [
+      'data-dws-relation-parent', 'data-dws-relation-depth', 'data-dws-relation-child',
+      'data-dws-rel-family', 'data-dws-rel-family-start', 'data-dws-rel-family-end',
+      'data-dws-rel-family-continued', 'data-dws-rel-family-root',
+    ]
+    const RELATION_PROJECTION_VARS = [
+      '--dws-rel-line', '--dws-rel-depth', '--dws-family-bg', '--dws-family-line', '--dws-family-border',
+    ]
+    function snapshotRelationProjection(section) {
+      const attrs = {}
+      for (const name of RELATION_PROJECTION_ATTRS) attrs[name] = section.getAttribute(name)
+      const vars = {}
+      for (const name of RELATION_PROJECTION_VARS) vars[name] = section.style.getPropertyValue(name)
+      return { attrs, vars, order: section.style.order }
+    }
+    function restoreRelationProjection(section, snapshot) {
+      if (snapshot === undefined) return
+      for (const [name, value] of Object.entries(snapshot.attrs)) {
+        if (value === null) dropAttr(section, name)
+        else setAttr(section, name, value)
+      }
+      for (const [name, value] of Object.entries(snapshot.vars)) {
+        if (value === '') section.style.removeProperty(name)
+        else section.style.setProperty(name, value)
+      }
+      section.style.order = snapshot.order
+    }
     function syncRelationLayout(sections) {
       const surface = workspaceSurfaceColor()
       const known = new Map()
+      const projectionSnapshots = new Map()
       for (let index = 0; index < sections.length; index += 1) {
         const section = sections[index]
-        clearRelationProjection(section)
+        /* Keep the old family card paint on rows that are still fading out. */
+        if (section.getAttribute('data-dws-relation-anim') !== 'closing') {
+          projectionSnapshots.set(section, snapshotRelationProjection(section))
+          clearRelationProjection(section)
+        }
         const head = groupHead(section)
         if (head !== null && !known.has(head.workspaceId)) known.set(head.workspaceId, section)
       }
@@ -1572,6 +1707,8 @@ window.__ModuleLoader__.load({
       const hasOrders = Object.keys(relationOrders).some(key => Array.isArray(relationOrders[key])
         && relationOrders[key].some(id => forest.map.has(id)))
       if ((!hasRelations && !hasOrders) || known.size === 0) {
+        resetRelationHiddenStates(sections)
+        for (const section of sections) clearRelationProjection(section)
         removeRelationToggles()
         return
       }
@@ -1643,9 +1780,21 @@ window.__ModuleLoader__.load({
       const roots = forest.roots.slice().sort(byPositionThenDom(''))
       for (const root of roots) walk(root, 0)
       const visible = ordered.filter(entry => known.has(entry.node.id) && !hidden.has(entry.node.id))
-      for (const id of hidden) {
-        const section = known.get(id)
-        if (section !== undefined) setAttr(section, 'data-dws-relation-hidden', '1')
+      const knownSections = new Set(known.values())
+      for (const section of Array.from(relationHiddenTargets.keys())) {
+        if (!knownSections.has(section)) clearRelationHiddenState(section)
+      }
+      for (const section of Array.from(relationHiddenAnimations.keys())) {
+        if (!knownSections.has(section)) cancelRelationAnimation(section)
+      }
+      /* Rows that are about to fade out keep the card paint they had while visible. */
+      for (const [id, section] of known) {
+        if (relationHiddenTargets.has(section)
+          && relationHiddenTargets.get(section) === false
+          && hidden.has(id)
+          && relationMotionAvailable(section)) {
+          restoreRelationProjection(section, projectionSnapshots.get(section))
+        }
       }
       let ordinal = 0
       for (const { node, depth } of visible) {
@@ -1711,8 +1860,13 @@ window.__ModuleLoader__.load({
           if (section.style.getPropertyValue('--dws-family-border') !== border) section.style.setProperty('--dws-family-border', border)
         }
       }
+      /* Apply visibility last: an opening row must be measured after its final
+       * card paint and order are in place, otherwise the transition jumps. */
+      for (const [id, section] of known) applyRelationHiddenState(section, hidden.has(id))
       const pivot = sections.length > 0 ? sections[0] : null
       if (pivot === null || pivot.parentElement === null) {
+        resetRelationHiddenStates(sections)
+        for (const section of sections) clearRelationProjection(section)
         removeRelationToggles()
         return
       }
@@ -1728,6 +1882,8 @@ window.__ModuleLoader__.load({
         common = common.parentElement
       }
       if (common === null || common === document.body) {
+        resetRelationHiddenStates(sections)
+        for (const section of sections) clearRelationProjection(section)
         removeRelationToggles()
         return
       }
@@ -1739,13 +1895,25 @@ window.__ModuleLoader__.load({
           cursor = cursor.parentElement
         }
       }
-      syncRelationToggles(known, togglingParents, collapsed)
+      const subCounts = new Map()
+      const countKnownDescendants = node => {
+        let total = 0
+        for (const child of node.children) {
+          total += countKnownDescendants(child) + (known.has(child.id) ? 1 : 0)
+        }
+        subCounts.set(node.id, total)
+        return total
+      }
+      for (const root of forest.roots) countKnownDescendants(root)
+      syncRelationToggles(known, togglingParents, collapsed, subCounts)
     }
     function clearRelationToggle(node) {
       dropAttr(node, 'data-dws-ws-toggle')
       dropAttr(node, 'data-dws-toggle-glyph')
       dropAttr(node, 'data-dws-toggle-expanded')
+      dropAttr(node, 'data-dws-toggle-count')
       dropAttr(node, 'title')
+      for (const badge of node.querySelectorAll('[data-dws-ws-count]')) badge.remove()
     }
     function removeRelationToggles() {
       for (const node of document.querySelectorAll('[data-dws-ws-toggle]')) {
@@ -1756,7 +1924,7 @@ window.__ModuleLoader__.load({
     /* The collapse caret lives on the workspace avatar itself: no separate
      * button beside the icon. Hovering or clicking the avatar uses the
      * caret's expand/collapse action. */
-    function syncRelationToggles(known, togglingParents, collapsed) {
+    function syncRelationToggles(known, togglingParents, collapsed, subCounts) {
       const wantedAvatars = new Set()
       for (const id of togglingParents) {
         const section = known.get(id)
@@ -1774,6 +1942,18 @@ window.__ModuleLoader__.load({
         setAttr(avatar, 'aria-label', label)
         setAttr(avatar, 'title', label)
         setAttr(avatar, 'data-dws-toggle-glyph', isCollapsed ? '▸' : '▾')
+        const count = subCounts instanceof Map && subCounts.has(id) ? subCounts.get(id) : 0
+        setAttr(avatar, 'data-dws-toggle-count', String(count))
+        let badge = avatar.querySelector('[data-dws-ws-count]')
+        if (badge === null || badge === undefined) {
+          badge = document.createElement('span')
+          badge.className = 'dws-wsCount'
+          badge.setAttribute('data-dws-ws-count', '1')
+          badge.setAttribute('aria-hidden', 'true')
+          avatar.appendChild(badge)
+        }
+        const countText = String(count)
+        if (badge.textContent !== countText) badge.textContent = countText
       }
       for (const node of document.querySelectorAll('[data-dws-ws-toggle]')) {
         if (node.className === 'dws-wsToggle') node.remove()
@@ -4322,7 +4502,9 @@ window.__ModuleLoader__.load({
           dropAttr(folder, 'data-dws-ring')
         }
       }
-      for (const section of groupSections()) {
+      const teardownSections = groupSections()
+      resetRelationHiddenStates(teardownSections)
+      for (const section of teardownSections) {
         dropAttr(section, 'data-dws-group')
         dropAttr(section, 'data-dws-group-active')
         section.style.removeProperty('--dws-group-tint')

@@ -684,7 +684,12 @@ test('a leaf workspace with logical children gets an explicit caret and remember
     const toggleF = layout.rows.get('F').querySelector('[data-dws-ws-toggle]')
     assert.ok(toggleF !== null, 'the leaf parent avatar gets the caret')
     assert.equal(layout.rows.get('F').children.length, 1, 'no separate caret button is appended to the row')
-    assert.equal(toggleF.children.length, 0)
+    const badgeF = toggleF.querySelector('[data-dws-ws-count]')
+    assert.ok(badgeF !== null, 'the hover count badge is attached inside the avatar')
+    assert.equal(badgeF.textContent, '1')
+    assert.equal(badgeF.getAttribute('aria-hidden'), 'true')
+    assert.equal(toggleF.children.length, 1)
+    assert.equal(toggleF.getAttribute('data-dws-toggle-count'), '1')
     assert.equal(layout.rows.get('F').querySelector('span').getAttribute('data-dws-ws-toggle'), layout.idsByKey.F)
     assert.equal(toggleF.getAttribute('data-dws-toggle-expanded'), 'true')
     assert.equal(toggleF.getAttribute('data-dws-toggle-glyph'), '▾')
@@ -759,6 +764,12 @@ test('nested leaf carets collapse only their own branch', () => {
     api.syncRelationLayout(list)
     for (const key of ['F', 'G']) assert.ok(layout.rows.get(key).querySelector('[data-dws-ws-toggle]') !== null)
     assert.equal(layout.rows.get('H').querySelector('[data-dws-ws-toggle]'), null)
+    const toggleF = layout.rows.get('F').querySelector('[data-dws-ws-toggle]')
+    const toggleG = layout.rows.get('G').querySelector('[data-dws-ws-toggle]')
+    assert.equal(toggleF.getAttribute('data-dws-toggle-count'), '2', 'hover count includes the whole visible subtree')
+    assert.equal(toggleF.querySelector('[data-dws-ws-count]').textContent, '2')
+    assert.equal(toggleG.getAttribute('data-dws-toggle-count'), '1', 'nested parent counts its own descendants')
+    assert.equal(toggleG.querySelector('[data-dws-ws-count]').textContent, '1')
 
     api.toggleRelationCollapsed(layout.idsByKey.G)
     api.syncRelationLayout(list)
@@ -776,6 +787,63 @@ test('nested leaf carets collapse only their own branch', () => {
     assert.equal(attr('F', 'data-dws-relation-hidden'), null)
     assert.equal(attr('F', 'data-dws-rel-family'), '1')
     assert.equal(attr('F', 'data-dws-rel-family-end'), '1')
+  } finally {
+    delete globalThis.document
+  }
+})
+
+test('collapsing and expanding a branch runs a height transition when animations are available', () => {
+  const layout = makeLayout()
+  globalThis.document = layout.document
+  try {
+    const { api } = load()
+    const items = [
+      item(layout.idsByKey.F, 'Leaf main', 'C:\\\\leafmain'),
+      item(layout.idsByKey.G, 'Leaf sub', 'C:\\\\leafsub'),
+    ]
+    api.setTestRuntime({ ctx: { get(name) { return name === 'workspaces' ? { list: { getSnapshot: () => ({ items }) } } : undefined } } })
+    api.persistRelationDrag({ [layout.idsByKey.G]: layout.idsByKey.F }, { [layout.idsByKey.F]: [layout.idsByKey.G] })
+    for (const key of ['F', 'G']) layout.add(key, false)
+    const list = ['F', 'G'].map(key => layout.sections.get(key))
+    api.syncRelationLayout(list)
+    const target = layout.sections.get('G')
+    const calls = []
+    target.getBoundingClientRect = () => ({ height: 44 })
+    target.animate = (keyframes, options) => {
+      const record = { keyframes, options, cancelled: false, listener: null }
+      record.animation = {
+        cancel() { record.cancelled = true },
+        addEventListener(name, callback) { if (name === 'finish') record.listener = callback },
+      }
+      calls.push(record)
+      return record.animation
+    }
+
+    api.toggleRelationCollapsed(layout.idsByKey.F)
+    api.syncRelationLayout(list)
+    assert.equal(calls.length, 1)
+    assert.equal(target.getAttribute('data-dws-relation-hidden'), '1', 'hidden flag is set immediately while the close animation runs')
+    assert.equal(target.getAttribute('data-dws-relation-anim'), 'closing')
+    assert.equal(calls[0].keyframes[0].height, '44px')
+    assert.equal(calls[0].keyframes[1].height, '0px')
+    assert.equal(calls[0].options.duration, 180)
+    assert.equal(calls[0].options.easing, 'cubic-bezier(0.2, 0, 0, 1)')
+    assert.equal(typeof calls[0].listener, 'function')
+    calls[0].listener()
+    assert.equal(target.getAttribute('data-dws-relation-anim'), null)
+    assert.equal(target.getAttribute('data-dws-relation-hidden'), '1')
+    assert.equal(calls[0].cancelled, true)
+
+    api.toggleRelationCollapsed(layout.idsByKey.F)
+    api.syncRelationLayout(list)
+    assert.equal(calls.length, 2)
+    assert.equal(target.getAttribute('data-dws-relation-hidden'), null, 'the hidden flag is cleared immediately while opening')
+    assert.equal(target.getAttribute('data-dws-relation-anim'), 'opening')
+    assert.equal(calls[1].keyframes[0].height, '0px')
+    assert.equal(calls[1].keyframes[1].height, '44px')
+    calls[1].listener()
+    assert.equal(target.getAttribute('data-dws-relation-anim'), null)
+    assert.equal(target.getAttribute('data-dws-relation-hidden'), null)
   } finally {
     delete globalThis.document
   }

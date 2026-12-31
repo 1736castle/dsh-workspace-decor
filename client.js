@@ -499,7 +499,10 @@ window.__ModuleLoader__.load({
     /* The same percentage reads stronger on white than on near-black, so the
      * tint is lighter in the light palette. */
     function isDarkTheme() {
-      return document.body.hasAttribute('data-ds-dark-theme') || document.documentElement.hasAttribute('data-ds-dark-theme')
+      const bodyDark = document !== null && document.body !== null && document.body !== undefined && typeof document.body.hasAttribute === 'function' && document.body.hasAttribute('data-ds-dark-theme')
+      const root = document === null || document === undefined ? null : document.documentElement
+      const rootDark = root !== null && root !== undefined && typeof root.hasAttribute === 'function' && root.hasAttribute('data-ds-dark-theme')
+      return Boolean(bodyDark || rootDark)
     }
     const CSS = [
       '.dws-root{position:fixed;inset:0;z-index:1200;pointer-events:none;}',
@@ -508,7 +511,26 @@ window.__ModuleLoader__.load({
       '.dws-layer:not(.dws-layerTop){pointer-events:none;}',
       '.dws-layer:not(.dws-layerTop) .dws-card{transform:translate(-18px,-14px) scale(.95);opacity:.38;filter:saturate(.65);}',
       '.dws-stacked .dws-layerTop .dws-card{width:min(360px,calc(100vw - 56px));max-height:min(440px,calc(100vh - 130px));}',
-      '.dws-card[data-dws-dialog="appearance"]{width:min(420px,calc(100vw - 32px));min-height:min(500px,calc(100vh - 80px));}',
+      '.dws-card[data-dws-dialog="appearance"]{width:min(392px,calc(100vw - 32px));min-height:0;}',
+      '.dws-dialogCard{position:relative;}',
+      '.dws-livePreviewWrap{display:flex;flex-direction:column;gap:5px;min-width:0;}',
+      '.dws-previewCaption{font-size:11px;opacity:.55;}',
+      '.dws-livePreview{display:flex;align-items:center;gap:10px;min-width:0;padding:10px 12px;border-radius:10px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.24));box-sizing:border-box;transition:background .18s ease,border-color .18s ease,color .18s ease;}',
+      '.dws-livePreviewTitle{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:600;}',
+      '.dws-livePreviewCount{flex:0 0 auto;font-size:11px;font-weight:700;opacity:.75;font-variant-numeric:tabular-nums;}',
+      '.dws-appearanceFoot{justify-content:space-between;align-items:center;}',
+      '.dws-resetLink{border-color:transparent;background:transparent;padding:0 4px;opacity:.68;}',
+      '.dws-resetLink:hover{background:transparent;opacity:1;text-decoration:underline;}',
+      '.dws-btnDanger{border-color:transparent;background:#E5484D;color:#fff;}',
+      '.dws-btnDanger:hover{background:#E5484D;filter:brightness(1.08);}',
+      '.dws-confirmModal{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;padding:18px;border-radius:inherit;background:rgba(0,0,0,.42);}',
+      '.dws-confirmDialog{width:100%;max-width:300px;display:flex;flex-direction:column;gap:10px;padding:16px;border-radius:12px;box-sizing:border-box;background:var(--dsw-alias-bg-base,#161616);border:1px solid var(--dsw-alias-border-l3,rgba(128,128,128,.35));box-shadow:0 16px 40px rgba(0,0,0,.35);}',
+      '.dws-confirmTitle{margin:0;font-size:14px;font-weight:600;}',
+      '.dws-confirmDesc{margin:0;font-size:12px;line-height:1.5;opacity:.75;}',
+      '.dws-confirmDialogActions{display:flex;justify-content:flex-end;gap:8px;margin-top:4px;}',
+      '.dws-fieldError{margin:2px 0 0;font-size:11px;}',
+      '.dws-customBlock{display:flex;flex-direction:column;gap:2px;min-width:0;}',
+      '@media (prefers-reduced-motion:reduce){.dws-dialogCard *{animation:none!important;transition:none!important;}}',
       '.dws-card{width:min(430px,calc(100vw - 32px));max-height:calc(100vh - 80px);overflow:auto;',
       'box-sizing:border-box;padding:18px;border-radius:14px;display:flex;flex-direction:column;gap:14px;',
       'background:var(--dsw-alias-bg-base,#161616);color:var(--dsw-alias-label-primary,#f2f2f2);',
@@ -551,7 +573,18 @@ window.__ModuleLoader__.load({
       '.dws-childEntryText{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:1px;}',
       '.dws-childEntryTitle{font-size:12px;font-weight:600;}',
       '.dws-childEntrySub{font-size:11px;opacity:.55;}',
-      '.dws-entryPanel .dws-opacityRow{border-bottom:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.14));}',
+      '.dws-entryPanel .dws-opacityRow{padding:10px 12px;margin:0;border-top:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.14));border-bottom:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.14));}',
+      '.dws-entryPanel .dws-opacityRow .dws-opacityHint{opacity:.55;}',
+      '.dws-more{border-top:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.14));}',
+      '.dws-more > summary{list-style:none;display:flex;align-items:center;gap:10px;min-height:46px;padding:6px 12px;cursor:pointer;box-sizing:border-box;}',
+      '.dws-more > summary::-webkit-details-marker{display:none;}',
+      '.dws-more > summary:hover{background:var(--dsw-alias-bg-l2,rgba(128,128,128,.1));}',
+      '.dws-more > summary:focus-visible{outline:2px solid var(--dws-accent-line,rgba(76,141,255,.55));outline-offset:-1px;}',
+      '.dws-moreTitle{flex:1 1 auto;min-width:0;font-size:12px;font-weight:600;}',
+      '.dws-moreChevron{flex:0 0 auto;font-size:15px;line-height:1;opacity:.45;transition:transform .15s ease;}',
+      '.dws-more[open] > summary .dws-moreChevron{transform:rotate(90deg);}',
+      '.dws-moreBody{display:flex;flex-direction:column;border-top:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.14));}',
+      '.dws-emptyState{display:flex;flex-direction:column;align-items:flex-start;gap:8px;}',
       '.dws-entryRow{display:flex;align-items:center;gap:10px;width:100%;min-width:0;min-height:52px;padding:8px 12px;box-sizing:border-box;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;}',
       '.dws-entryRow + .dws-entryRow{border-top:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.14));}',
       '.dws-entryRow:hover{background:var(--dsw-alias-bg-l2,rgba(128,128,128,.12));}',
@@ -561,7 +594,7 @@ window.__ModuleLoader__.load({
       '.dws-entryText{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:1px;}',
       '.dws-entryTitle{font-size:12px;font-weight:600;}',
       '.dws-entrySummary{font-size:11px;opacity:.55;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
-      '.dws-entryAction{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;min-width:36px;padding:3px 8px;border-radius:999px;border:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.18));background:var(--dsw-alias-bg-l2,rgba(128,128,128,.1));font-size:10px;font-weight:600;line-height:1.3;letter-spacing:.02em;opacity:.72;white-space:nowrap;}',
+      '.dws-entryAction{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;min-width:14px;padding:0;border:0;background:transparent;font-size:17px;line-height:1;opacity:.45;white-space:nowrap;}',
       '.dws-entryRow:hover .dws-entryAction,.dws-entryRow:focus-visible .dws-entryAction{opacity:1;}',
       '.dws-backBtn{flex:0 0 auto;width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;padding:0;border:0;border-radius:7px;background:transparent;color:inherit;font:inherit;font-size:22px;line-height:1;cursor:pointer;opacity:.7;}',
       '.dws-backBtn:hover{opacity:1;background:var(--dsw-alias-bg-l2,rgba(128,128,128,.12));}',
@@ -990,6 +1023,7 @@ window.__ModuleLoader__.load({
     let relationOrders = readRelationOrders()
     let relationCollapsed = readRelationCollapsed()
     let dialog = null
+    let dialogCancelPending = null
     function persistRelationParents(next) {
       try {
         window.localStorage.setItem(RELATION_KEY, JSON.stringify({ version: 1, parents: next }))
@@ -3497,10 +3531,18 @@ window.__ModuleLoader__.load({
       const [textColorText, setTextColorText] = React.useState(entry.textColor || '')
       const [toolMessage, setToolMessage] = React.useState({ kind: '', text: '' })
       const [pendingConfirm, setPendingConfirm] = React.useState(null)
+      const [colorError, setColorError] = React.useState(false)
+      const [textColorError, setTextColorError] = React.useState(false)
       const [opacity, setOpacity] = React.useState(readWorkspaceOpacity(payload.workspaceId))
-      React.useEffect(() => { setColorText(entry.color || '#4C8DFF') }, [entry.color])
-      React.useEffect(() => { setTextColorText(entry.textColor || '') }, [entry.textColor])
-      React.useEffect(() => { setOpacity(readWorkspaceOpacity(payload.workspaceId)); setPendingConfirm(null) }, [payload.workspaceId])
+      React.useEffect(() => { setColorText(entry.color || '#4C8DFF'); setColorError(false) }, [entry.color])
+      React.useEffect(() => { setTextColorText(entry.textColor || ''); setTextColorError(false) }, [entry.textColor])
+      React.useEffect(() => { setOpacity(readWorkspaceOpacity(payload.workspaceId)); setPendingConfirm(null); setColorError(false); setTextColorError(false) }, [payload.workspaceId])
+      React.useEffect(() => {
+        if (pendingConfirm !== 'reset') return undefined
+        const cancel = () => setPendingConfirm(null)
+        dialogCancelPending = cancel
+        return () => { if (dialogCancelPending === cancel) dialogCancelPending = null }
+      }, [pendingConfirm])
       const apply = (patch) => {
         updateEntry(payload.workspaceId, patch)
         scheduleSync()
@@ -3520,6 +3562,7 @@ window.__ModuleLoader__.load({
         const next = normalizeWorkspaceOpacity(value)
         setWorkspaceOpacity(payload.workspaceId, next)
         setOpacity(next)
+        setPendingConfirm(null)
       }
       const resetAppearance = () => {
         apply({ icon: null, color: null, textColor: null, inheritBg: null, inheritText: null })
@@ -3531,25 +3574,36 @@ window.__ModuleLoader__.load({
         apply({ textColor: value, inheritText: inherit })
         setPendingConfirm(null)
       }
-      const confirmBar = (key, messageKey, onConfirm) => pendingConfirm !== key ? null : h('div', {
-        className: 'dws-confirmBar',
-        'data-dws-confirm-bar': key,
-        role: 'alert',
-      }, h('p', { className: 'dws-confirmText' }, translate(messageKey)),
-        h('div', { className: 'dws-confirmActions' },
-          h('button', {
-            type: 'button',
-            className: 'dws-btn dws-small',
-            'data-dws-confirm-cancel': key,
-            onClick: () => setPendingConfirm(null),
-          }, translate('confirm.cancel')),
-          h('button', {
-            type: 'button',
-            className: 'dws-btn dws-small dws-btnPrimary',
-            'data-dws-confirm-ok': key,
-            onClick: () => { setPendingConfirm(null); onConfirm() },
-          }, translate('confirm.ok')),
-        ))
+      const resetConfirm = pendingConfirm === 'reset' ? h('div', {
+        className: 'dws-confirmModal',
+        'data-dws-reset-backdrop': '1',
+        onClick: event => { event.stopPropagation(); setPendingConfirm(null) },
+      }, h('div', {
+        className: 'dws-confirmDialog',
+        role: 'alertdialog',
+        'aria-modal': 'true',
+        'aria-labelledby': 'dws-reset-confirm-title',
+        'aria-describedby': 'dws-reset-confirm-desc',
+        'data-dws-reset-confirm': '1',
+        onClick: event => event.stopPropagation(),
+      },
+      h('h3', { className: 'dws-confirmTitle', id: 'dws-reset-confirm-title' }, translate('confirm.resetTitle')),
+      h('p', { className: 'dws-confirmDesc', id: 'dws-reset-confirm-desc' }, translate('confirm.reset')),
+      h('div', { className: 'dws-confirmDialogActions' },
+        h('button', {
+          type: 'button',
+          className: 'dws-btn',
+          autoFocus: true,
+          'data-dws-confirm-cancel': 'reset',
+          onClick: () => setPendingConfirm(null),
+        }, translate('confirm.cancel')),
+        h('button', {
+          type: 'button',
+          className: 'dws-btn dws-btnDanger',
+          'data-dws-confirm-ok': 'reset',
+          onClick: () => { setPendingConfirm(null); resetAppearance() },
+        }, translate('reset')),
+      ))) : null
       const openChildren = () => openDialog({
         mode: 'manage',
         workspaceId: payload.workspaceId,
@@ -3561,15 +3615,17 @@ window.__ModuleLoader__.load({
       const commitColor = (value) => {
         const next = normalizeHex(value)
         if (next === null) return false
+        setColorError(false)
         apply({ color: next, inheritBg: null })
         setColorText(next)
         return true
       }
       const commitTextColor = (value) => {
         const trimmed = String(value === null || value === undefined ? '' : value).trim()
-        if (trimmed === '') { apply({ textColor: null, inheritText: null }); setTextColorText(''); return true }
+        if (trimmed === '') { setTextColorError(false); apply({ textColor: null, inheritText: null }); setTextColorText(''); return true }
         const next = normalizeHex(trimmed)
         if (next === null) return false
+        setTextColorError(false)
         apply({ textColor: next, inheritText: null })
         setTextColorText(next)
         return true
@@ -3597,7 +3653,7 @@ window.__ModuleLoader__.load({
           'aria-label': translate('color.' + color.id),
           title: translate('color.' + color.id),
           style: { background: color.value, color: color.value },
-          onClick: () => apply({ color: entry.color === color.value ? null : color.value, inheritBg: null }),
+          onClick: () => { setPendingConfirm(null); setColorError(false); apply({ color: entry.color === color.value ? null : color.value, inheritBg: null }) },
         })
       const textColorCell = (color) =>
         h('button', {
@@ -3608,7 +3664,7 @@ window.__ModuleLoader__.load({
           'aria-label': translate('textColor') + ' ' + translate('color.' + color.id),
           title: translate('color.' + color.id),
           style: { background: color.value, color: color.value },
-          onClick: () => { setPendingConfirm(null); apply({ textColor: entry.textColor === color.value ? null : color.value, inheritText: null }) },
+          onClick: () => { setPendingConfirm(null); setTextColorError(false); apply({ textColor: entry.textColor === color.value ? null : color.value, inheritText: null }) },
         })
       const textSummary = entry.inheritText && parentId !== null
         ? translate('inherit')
@@ -3620,7 +3676,15 @@ window.__ModuleLoader__.load({
         className: 'dws-iconBtn',
         'aria-label': translate('dialog.close'),
         title: translate('dialog.close'),
-        onClick: closeDialog,
+        onClick: () => {
+          if (dialogCancelPending !== null) {
+            const cancel = dialogCancelPending
+            dialogCancelPending = null
+            cancel()
+            return
+          }
+          closeDialog()
+        },
       }, '×')
 
       if (section !== null) {
@@ -3635,32 +3699,36 @@ window.__ModuleLoader__.load({
             h('div', { className: 'dws-subGroup' },
               h('div', { className: 'dws-label' }, translate('color')),
               h('div', { className: 'dws-cells', 'data-dws-color-grid': 'main' }, COLORS.map(colorCell)),
-              h('div', { className: 'dws-custom' },
-                h('input', {
-                  type: 'color',
-                  className: 'dws-colorPicker',
-                  value: /^#[0-9A-Fa-f]{6}$/.test(entry.color || '') ? entry.color : '#4C8DFF',
-                  'aria-label': translate('customColor'),
-                  title: translate('customColor'),
-                  onChange: event => commitColor(event.target.value),
-                }),
-                h('input', {
-                  type: 'text',
-                  className: 'dws-customInput',
-                  value: colorText,
-                  placeholder: translate('hexPlaceholder'),
-                  'aria-label': translate('customColor'),
-                  'aria-invalid': normalizeHex(colorText) === null ? 'true' : 'false',
-                  spellCheck: false,
-                  onChange: event => {
-                    const value = event.target.value
-                    setColorText(value)
-                    const next = normalizeHex(value)
-                    if (next !== null) apply({ color: next, inheritBg: null })
-                  },
-                  onBlur: event => { if (!commitColor(event.target.value)) setColorText(entry.color || '#4C8DFF') },
-                  onKeyDown: event => { if (event.key === 'Enter') { event.preventDefault(); if (commitColor(event.currentTarget.value)) event.currentTarget.blur() } },
-                }),
+              h('div', { className: 'dws-customBlock' },
+                h('div', { className: 'dws-custom' },
+                  h('input', {
+                    type: 'color',
+                    className: 'dws-colorPicker',
+                    value: /^#[0-9A-Fa-f]{6}$/.test(entry.color || '') ? entry.color : '#4C8DFF',
+                    'aria-label': translate('customColor'),
+                    title: translate('customColor'),
+                    onChange: event => { commitColor(event.target.value) },
+                  }),
+                  h('input', {
+                    type: 'text',
+                    className: 'dws-customInput',
+                    value: colorText,
+                    placeholder: translate('hexPlaceholder'),
+                    'aria-label': translate('customColor'),
+                    'aria-invalid': colorError ? 'true' : 'false',
+                    spellCheck: false,
+                    onChange: event => {
+                      const value = event.target.value
+                      setColorText(value)
+                      const next = normalizeHex(value)
+                      if (next !== null) { setColorError(false); apply({ color: next, inheritBg: null }) }
+                      else setColorError(true)
+                    },
+                    onBlur: event => { if (!commitColor(event.target.value)) setColorError(true) },
+                    onKeyDown: event => { if (event.key === 'Enter') { event.preventDefault(); if (commitColor(event.currentTarget.value)) event.currentTarget.blur() } },
+                  }),
+                ),
+                colorError ? h('p', { className: 'dws-fieldError', role: 'alert', 'data-dws-color-error': '1' }, translate('colorInvalid')) : null,
               ),
             ),
           )
@@ -3673,39 +3741,45 @@ window.__ModuleLoader__.load({
                 className: 'dws-btn dws-small',
                 'aria-pressed': entry.textColor === null && !entry.inheritText ? 'true' : 'false',
                 'data-dws-text-default': '1',
-                onClick: () => setPendingConfirm('text-default'),
-              }, pendingConfirm === 'text-default' ? translate('confirm.again') : translate('textColor.default')),
+                onClick: () => { setPendingConfirm(null); setTextColorError(false); apply({ textColor: null, inheritText: null }) },
+              }, translate('textColor.default')),
             ),
             h('div', { className: 'dws-cells', 'data-dws-color-grid': 'text' }, COLORS.map(textColorCell)),
-            h('div', { className: 'dws-custom' },
-              h('input', {
-                type: 'color',
-                className: 'dws-colorPicker',
-                value: /^#[0-9A-Fa-f]{6}$/.test(entry.textColor || '') ? entry.textColor : readableTextColor(entry.color || '#4C8DFF'),
-                'aria-label': translate('customTextColor'),
-                title: translate('customTextColor'),
-                onChange: event => {
-                  const next = normalizeHex(event.target.value)
-                  if (next !== null) { changeTextColor(next, null); setTextColorText(next) }
-                },
-              }),
-              h('input', {
-                type: 'text',
-                className: 'dws-customInput',
-                value: textColorText,
-                placeholder: translate('hexPlaceholder'),
-                'aria-label': translate('customTextColor'),
-                'aria-invalid': textColorText.trim() !== '' && normalizeHex(textColorText) === null ? 'true' : 'false',
-                spellCheck: false,
-                onChange: event => {
-                  const value = event.target.value
-                  setTextColorText(value)
-                  const next = normalizeHex(value)
-                  if (next !== null) changeTextColor(next, null)
-                },
-                onBlur: event => { if (!commitTextColor(event.target.value)) setTextColorText(entry.textColor || '') },
-                onKeyDown: event => { if (event.key === 'Enter') { event.preventDefault(); if (commitTextColor(event.currentTarget.value)) event.currentTarget.blur() } },
-              }),
+            h('div', { className: 'dws-customBlock' },
+              h('div', { className: 'dws-custom' },
+                h('input', {
+                  type: 'color',
+                  className: 'dws-colorPicker',
+                  value: /^#[0-9A-Fa-f]{6}$/.test(entry.textColor || '') ? entry.textColor : readableTextColor(entry.color || '#4C8DFF'),
+                  'aria-label': translate('customTextColor'),
+                  title: translate('customTextColor'),
+                  onChange: event => {
+                    const next = normalizeHex(event.target.value)
+                    if (next !== null) { changeTextColor(next, null); setTextColorError(false); setTextColorText(next) }
+                  },
+                }),
+                h('input', {
+                  type: 'text',
+                  className: 'dws-customInput',
+                  value: textColorText,
+                  placeholder: translate('hexPlaceholder'),
+                  'aria-label': translate('customTextColor'),
+                  'aria-invalid': textColorError ? 'true' : 'false',
+                  spellCheck: false,
+                  onChange: event => {
+                    const value = event.target.value
+                    setTextColorText(value)
+                    const trimmed = value.trim()
+                    if (trimmed === '') { setTextColorError(false); changeTextColor(null, null); return }
+                    const next = normalizeHex(trimmed)
+                    if (next !== null) { setTextColorError(false); changeTextColor(next, null) }
+                    else setTextColorError(true)
+                  },
+                  onBlur: event => { if (!commitTextColor(event.target.value)) setTextColorError(true) },
+                  onKeyDown: event => { if (event.key === 'Enter') { event.preventDefault(); if (commitTextColor(event.currentTarget.value)) event.currentTarget.blur() } },
+                }),
+              ),
+              textColorError ? h('p', { className: 'dws-fieldError', role: 'alert', 'data-dws-color-error': '2' }, translate('colorInvalid')) : null,
             ),
             parentId !== null
               ? h('div', { className: 'dws-inheritBlock' },
@@ -3721,13 +3795,12 @@ window.__ModuleLoader__.load({
                       type: 'button',
                       className: 'dws-toggle',
                       'aria-pressed': entry.inheritText ? 'true' : 'false',
-                      onClick: () => apply({ inheritText: entry.inheritText ? null : true }),
+                      onClick: () => { setTextColorError(false); apply({ inheritText: entry.inheritText ? null : true }) },
                     }, translate('inheritText')),
                   ),
                   h('p', { className: 'dws-hint' }, translate('inheritHint')),
                 )
               : null,
-            confirmBar('text-default', 'confirm.textDefault', () => apply({ textColor: null, inheritText: null })),
           )
         } else {
           body = h('section', { className: 'dws-panel dws-subPanel', 'data-dws-subpanel': 'tools', 'aria-label': translate('tools') },
@@ -3736,12 +3809,10 @@ window.__ModuleLoader__.load({
                 type: 'button',
                 className: 'dws-btn dws-small',
                 'data-dws-auto-color': '1',
-                'aria-pressed': pendingConfirm === 'auto-color' ? 'true' : 'false',
-                onClick: () => setPendingConfirm('auto-color'),
-              }, pendingConfirm === 'auto-color' ? translate('confirm.again') : translate('autoColor')),
+                onClick: applyAutoColor,
+              }, translate('autoColor')),
             ),
             h('p', { className: 'dws-hint' }, translate('tools.hint')),
-            confirmBar('auto-color', 'confirm.autoColor', applyAutoColor),
             toolMessage.text !== ''
               ? h('p', { className: toolMessage.kind === 'error' ? 'dws-error' : 'dws-ok', role: toolMessage.kind === 'error' ? 'alert' : 'status' }, toolMessage.text)
               : null,
@@ -3776,8 +3847,7 @@ window.__ModuleLoader__.load({
         ),
         body,
         h('div', { className: 'dws-foot' },
-          h('button', { type: 'button', className: 'dws-btn', 'data-dws-sub-back': '1', onClick: () => openDialog(originForSection) }, translate('sub.back')),
-          h('button', { type: 'button', className: 'dws-btn dws-btnPrimary', 'data-dws-save': '1', onClick: () => openDialog(originForSection) }, translate('sub.save')),
+          h('button', { type: 'button', className: 'dws-btn dws-btnPrimary', 'data-dws-save': '1', onClick: () => openDialog(originForSection) }, translate('done')),
         ))
       }
 
@@ -3794,6 +3864,16 @@ window.__ModuleLoader__.load({
         h('span', { className: 'dws-entryAction', 'data-dws-entry-action': key, 'aria-hidden': 'true' }, actionLabel),
       )
 
+      let surface = defaultWorkspaceSurface()
+      try {
+        surface = workspaceSurfaceColor() || surface
+      } catch (error) {
+        surface = defaultWorkspaceSurface()
+      }
+      const previewBg = entry.color ? familyBgOf(entry.color, surface, opacity) : surface
+      const previewBorder = entry.color ? familyBorderOf(entry.color, surface, opacity) : 'var(--dsw-alias-border-l2, rgba(128,128,128,.24))'
+      const previewStyle = { background: previewBg, borderColor: previewBorder }
+      if (entry.textColor) previewStyle.color = entry.textColor
       return h('div', {
         className: 'dws-card dws-dialogCard',
         'data-dws-dialog': 'appearance',
@@ -3812,7 +3892,16 @@ window.__ModuleLoader__.load({
         ),
         closeButton,
       ),
+      h('div', { className: 'dws-livePreviewWrap' },
+        h('span', { className: 'dws-previewCaption' }, translate('preview.label')),
+        h('div', { className: 'dws-livePreview', 'data-dws-live-preview': '1', style: previewStyle },
+          h(Badge, { entry, size: 28 }),
+          h('span', { className: 'dws-livePreviewTitle' }, payload.displayTitle || payload.workspaceId),
+          childCount > 0 ? h('span', { className: 'dws-livePreviewCount' }, String(childCount)) : null,
+        ),
+      ),
       h('section', { className: 'dws-panel dws-entryPanel', 'data-dws-section': 'overview', 'aria-label': translate('appearance.title') },
+        entryRow('icon-color', translate('appearance.iconColor'), iconSummary, h(Badge, { entry, size: 24 }), () => { setPendingConfirm(null); openSection('icon-color') }, { 'data-dws-open-sub': 'icon-color' }, '›'),
         h('div', { className: 'dws-opacityRow', 'data-dws-opacity-row': '1' },
           h('div', { className: 'dws-opacityTop' },
             h('span', { className: 'dws-opacityLabel' }, translate('opacity.label')),
@@ -3824,9 +3913,8 @@ window.__ModuleLoader__.load({
               'aria-label': translate('opacity.reset'),
               title: translate('opacity.reset'),
               disabled: opacity === DEFAULT_WORKSPACE_OPACITY,
-              'aria-pressed': pendingConfirm === 'opacity' ? 'true' : 'false',
-              onClick: () => { if (pendingConfirm === 'opacity') changeOpacity(DEFAULT_WORKSPACE_OPACITY); else setPendingConfirm('opacity') },
-            }, pendingConfirm === 'opacity' ? translate('confirm.again') : translate('reset')),
+              onClick: () => changeOpacity(DEFAULT_WORKSPACE_OPACITY),
+            }, translate('reset')),
           ),
           h('input', {
             type: 'range',
@@ -3843,29 +3931,36 @@ window.__ModuleLoader__.load({
             onChange: event => changeOpacity(event.target.value),
           }),
           h('span', { className: 'dws-opacityHint' }, translate('opacity.hint')),
-          confirmBar('opacity', 'confirm.opacity', () => changeOpacity(DEFAULT_WORKSPACE_OPACITY)),
         ),
-        entryRow('icon-color', translate('appearance.iconColor'), iconSummary, h(Badge, { entry, size: 24 }), () => openSection('icon-color'), { 'data-dws-open-sub': 'icon-color' }, translate('appearance.edit')),
-        entryRow('text', translate('textColor'), textSummary, h('span', { className: 'dws-entryGlyph' }, 'Aa'), () => openSection('text'), { 'data-dws-open-sub': 'text' }, translate('appearance.edit')),
-        entryRow('tools', translate('tools'), translate('tools.summary'), h('span', { className: 'dws-entryGlyph' }, '⚙'), () => openSection('tools'), { 'data-dws-open-sub': 'tools' }, translate('appearance.open')),
-        entryRow('children', translate('sub.manage'), String(childCount) + ' ' + translate('sub.count'), h('span', { className: 'dws-entryGlyph' }, '☰'), openChildren, { 'data-dws-manage-children': '1' }, translate('appearance.manage')),
+        entryRow('children', translate('sub.title'), childCount === 0 ? translate('sub.empty') : String(childCount) + ' ' + translate('sub.count'), h('span', { className: 'dws-entryGlyph' }, '☰'), () => { setPendingConfirm(null); openChildren() }, { 'data-dws-manage-children': '1' }, '›'),
+        h('details', { className: 'dws-more', 'data-dws-more': '1' },
+          h('summary', null,
+            h('span', { className: 'dws-moreTitle' }, translate('appearance.more')),
+            h('span', { className: 'dws-moreChevron', 'aria-hidden': 'true' }, '›'),
+          ),
+          h('div', { className: 'dws-moreBody' },
+            entryRow('text', translate('textColor'), textSummary, h('span', { className: 'dws-entryGlyph' }, 'Aa'), () => { setPendingConfirm(null); openSection('text') }, { 'data-dws-open-sub': 'text' }, '›'),
+            entryRow('tools', translate('tools'), translate('tools.summary'), h('span', { className: 'dws-entryGlyph' }, '⚙'), () => { setPendingConfirm(null); openSection('tools') }, { 'data-dws-open-sub': 'tools' }, '›'),
+          ),
+        ),
       ),
       h('p', { className: 'dws-hint' }, translate('hint')),
-      confirmBar('reset', 'confirm.reset', resetAppearance),
-      h('div', { className: 'dws-foot' },
+      h('div', { className: 'dws-foot dws-appearanceFoot' },
         h('button', {
           type: 'button',
-          className: 'dws-btn',
+          className: 'dws-btn dws-resetLink',
           'data-dws-reset': '1',
-          'aria-pressed': pendingConfirm === 'reset' ? 'true' : 'false',
+          'aria-haspopup': 'dialog',
+          'aria-expanded': pendingConfirm === 'reset' ? 'true' : 'false',
           onClick: () => setPendingConfirm('reset'),
-        }, pendingConfirm === 'reset' ? translate('confirm.again') : translate('reset')),
+        }, translate('resetAppearance')),
         h('button', {
           type: 'button',
           className: 'dws-btn dws-btnPrimary',
           onClick: closeDialog,
         }, translate('done')),
-      ))
+      ),
+      resetConfirm)
     }
 
     /* Manage sub-workspaces under one Project: create a child folder, rename
@@ -4069,7 +4164,15 @@ window.__ModuleLoader__.load({
           )
         : h('div', { className: 'dws-list', 'data-dws-children': '1' },
             childNodes.length === 0
-              ? h('p', { className: 'dws-empty' }, translate('sub.empty'))
+              ? h('div', { className: 'dws-emptyState' },
+                  h('p', { className: 'dws-empty' }, translate('sub.empty')),
+                  h('button', {
+                    type: 'button',
+                    className: 'dws-btn dws-btnPrimary',
+                    'data-dws-empty-create': '1',
+                    onClick: () => openCreate(parentId, info.path || parentPath, parentTitle),
+                  }, translate('sub.create')),
+                )
               : childNodes.map(row),
           ),
       message.text !== ''
@@ -4246,6 +4349,7 @@ window.__ModuleLoader__.load({
           if (event.key === 'Escape') {
             event.preventDefault()
             event.stopPropagation()
+            if (dialogCancelPending !== null) { const cancel = dialogCancelPending; dialogCancelPending = null; cancel(); return }
             closeDialog()
             return
           }
@@ -4276,7 +4380,7 @@ window.__ModuleLoader__.load({
           'data-dws-layer': top ? 'top' : 'origin',
           'aria-hidden': top ? undefined : 'true',
           style: top ? { pointerEvents: 'auto' } : { pointerEvents: 'none' },
-          onClick: top ? closeDialog : undefined,
+          onClick: top ? () => { if (dialogCancelPending !== null) { const cancel = dialogCancelPending; dialogCancelPending = null; cancel(); return } closeDialog() } : undefined,
         }, h(Card, { payload, workspaces }))
       })
       return h('div', { className: 'dws-root' + (layers.length > 1 ? ' dws-stacked' : ''), style: { pointerEvents: 'none' } }, children)
@@ -4561,6 +4665,11 @@ window.__ModuleLoader__.load({
       'appearance.edit': 'Edit',
       'appearance.open': 'Open',
       'appearance.manage': 'Manage',
+      'appearance.more': 'More appearance',
+      resetAppearance: 'Reset appearance…',
+      'preview.label': 'Sidebar preview',
+      colorInvalid: 'Enter a 6-digit hex color such as #F76707',
+      'confirm.resetTitle': 'Reset appearance?',
       'dialog.close': 'Close',
       'icon.auto': 'Automatic',
       textColor: 'Title text color',
@@ -4593,15 +4702,15 @@ window.__ModuleLoader__.load({
       followResetColor: 'Reset to default',
       'appearance.title': 'Appearance',
       'opacity.label': 'Workspace opacity',
-      'opacity.hint': 'Only this workspace. Fully opaque by default; lower it to let the sidebar background show through.',
+      'opacity.hint': '0% transparent · 100% opaque. Applies to this workspace only.',
       'opacity.reset': 'Reset this workspace opacity to 100%',
-      tools: 'Tools',
-      'tools.summary': 'Automatic colour for this workspace',
-      'tools.hint': 'Only changes this workspace; the other workspaces stay untouched. You will be asked to confirm.',
+      tools: 'Auto colour',
+      'tools.summary': 'Pick a matching colour for this workspace',
+      'tools.hint': 'Only changes this workspace. Click once to apply and see it in the preview immediately.',
       'confirm.ok': 'Confirm',
       'confirm.cancel': 'Cancel',
       'confirm.again': 'Click again to confirm',
-      'confirm.reset': 'Reset icon, colour, text colour and opacity for this workspace only?',
+      'confirm.reset': 'This restores the icon, colour, title text colour and opacity of this workspace only.',
       'confirm.opacity': 'Reset this workspace opacity to 100%?',
       'confirm.textDefault': 'Restore the default title text colour for this workspace?',
       'confirm.autoColor': 'Apply an automatic colour to this workspace only?',
@@ -4730,6 +4839,11 @@ window.__ModuleLoader__.load({
       'appearance.edit': '编辑',
       'appearance.open': '打开',
       'appearance.manage': '管理',
+      'appearance.more': '更多外观',
+      resetAppearance: '恢复默认外观…',
+      'preview.label': '侧栏效果预览',
+      colorInvalid: '请输入 6 位十六进制颜色，如 #F76707',
+      'confirm.resetTitle': '恢复默认外观？',
       'dialog.close': '关闭',
       'icon.auto': '自动',
       textColor: '标题文字颜色',
@@ -4762,15 +4876,15 @@ window.__ModuleLoader__.load({
       followResetColor: '恢复默认',
       'appearance.title': '外观设置',
       'opacity.label': '工作区不透明度',
-      'opacity.hint': '只作用于当前工作区。默认完全不透明；调低可透出侧栏背景，调到 0 完全透明。',
+      'opacity.hint': '0% 透明 · 100% 不透明。只作用于当前工作区。',
       'opacity.reset': '恢复当前工作区透明度（100%）',
-      tools: '工具',
-      'tools.summary': '只调整当前工作区配色',
-      'tools.hint': '只改动当前工作区，不影响其他工作区；执行前会再确认一次。',
+      tools: '自动配色',
+      'tools.summary': '为当前工作区自动选色',
+      'tools.hint': '只改动当前工作区，点一下立即应用并显示在预览里。',
       'confirm.ok': '确认',
       'confirm.cancel': '取消',
       'confirm.again': '再点一次确认',
-      'confirm.reset': '只恢复当前工作区的图标、配色和透明度？',
+      'confirm.reset': '只会恢复当前工作区的图标、配色和透明度。',
       'confirm.opacity': '把当前工作区的透明度恢复为 100%？',
       'confirm.textDefault': '把当前工作区的标题文字颜色恢复默认？',
       'confirm.autoColor': '只自动调整当前工作区的配色？',
@@ -5016,6 +5130,11 @@ window.__ModuleLoader__.load({
       'appearance.edit': en['appearance.edit'],
       'appearance.open': en['appearance.open'],
       'appearance.manage': en['appearance.manage'],
+      'appearance.more': en['appearance.more'],
+      resetAppearance: en.resetAppearance,
+      'preview.label': en['preview.label'],
+      colorInvalid: en.colorInvalid,
+      'confirm.resetTitle': en['confirm.resetTitle'],
       'dialog.close': en['dialog.close'],
       'icon.auto': en['icon.auto'],
       tools: en.tools,

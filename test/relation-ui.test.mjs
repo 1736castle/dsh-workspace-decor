@@ -58,6 +58,8 @@ function makeUi(storage = new MemoryStorage(), items = fixture()) {
     localStorage: storage,
     requestAnimationFrame() { return 1 },
     cancelAnimationFrame() {},
+    setTimeout(callback) { callback(); return 1 },
+    clearTimeout() {},
   }
   new Function('window', injected)(window)
   assert.ok(definition !== null && definition.id === 'dsh-workspace-decor')
@@ -284,37 +286,44 @@ test('workspace settings use progressive disclosure with nested sub-dialogs and 
     [COLORS]: JSON.stringify({ src: { icon: '🚀', color: '#123456', textColor: '#ABCDEF' } }),
   })
   const ui = makeUi(storage)
-  const payload = { workspaceId: 'src', displayTitle: 'Project', path: 'C:\\work\\proj' }
+  const payload = { workspaceId: 'src', displayTitle: 'Project', path: 'C:\\\\work\\\\proj' }
   const originalDocument = globalThis.document
   globalThis.document = { activeElement: null, body: { hasAttribute() { return false } }, documentElement: { hasAttribute() { return false } }, querySelector() { return null }, querySelectorAll() { return [] } }
   try {
     let tree = ui.renderDialog(payload)
     assert.equal(tree.props['data-dws-dialog'], 'appearance')
-    // Primary view: a short list of entries plus the always-visible opacity control.
+    // Primary view: a live preview, one appearance entry, the always-visible opacity control,
+    // the sub-workspace entry, and a collapsed "more" group for secondary actions.
+    assert.ok(byAttr(tree, 'data-dws-live-preview', '1') !== null)
+    assert.equal(byAttr(tree, 'data-dws-preview-caption', '1'), null)
+    assert.ok(textOf(tree).includes(ui.api.zh['preview.label']))
     assert.ok(byAttr(tree, 'data-dws-open-sub', 'icon-color') !== null)
-    assert.ok(byAttr(tree, 'data-dws-open-sub', 'text') !== null)
-    assert.ok(byAttr(tree, 'data-dws-open-sub', 'tools') !== null)
     assert.ok(byAttr(tree, 'data-dws-opacity-input', '1') !== null)
     assert.equal(textOf(byAttr(tree, 'data-dws-opacity-value', '1')), '100%')
+    assert.ok(byAttr(tree, 'data-dws-manage-children', '1') !== null, 'sub-workspace entry stays visible in the primary view')
+    assert.ok(textOf(byAttr(tree, 'data-dws-manage-children', '1')).includes(ui.api.zh['sub.title']))
+    const more = byAttr(tree, 'data-dws-more', '1')
+    assert.ok(more !== null, 'secondary appearance actions live in a native details block')
+    assert.equal(more.props.open, undefined, 'the native details block starts collapsed')
+    assert.ok(textOf(more).includes(ui.api.zh['appearance.more']))
+    assert.ok(byAttr(more, 'data-dws-open-sub', 'text') !== null)
+    assert.ok(byAttr(more, 'data-dws-open-sub', 'tools') !== null)
     assert.equal(byAttr(tree, 'data-dws-disclosure-btn', 'icon'), null, 'no inline disclosure buttons remain')
     assert.equal(byAttr(tree, 'data-dws-disclosure', 'tools'), null)
     assert.equal(byAttr(tree, 'data-dws-icon-grid', '1'), null, 'icon palette stays out of the primary view')
     assert.equal(byAttr(tree, 'data-dws-color-grid', 'main'), null, 'colour palette stays out of the primary view')
     assert.equal(byAttr(tree, 'data-dws-color-grid', 'text'), null, 'text colour palette stays out of the primary view')
     assert.equal(buttonWithText(tree, ui.api.zh.autoSort), null)
-    assert.equal(elements(tree, node => typeof node.props.className === 'string' && node.props.className.includes('dws-dot')).length, 0)
-    assert.ok(byAttr(tree, 'data-dws-manage-children', '1') !== null, 'sub-workspace entry stays visible at the bottom')
-    assert.ok(textOf(byAttr(tree, 'data-dws-manage-children', '1')).includes(ui.api.zh['sub.manage']))
     const entryActions = elements(tree, node => node.props['data-dws-entry-action'] !== undefined)
-    assert.equal(entryActions.length, 4, 'every settings entry uses a labelled action tag instead of a chevron')
-    assert.equal(textOf(byAttr(tree, 'data-dws-entry-action', 'icon-color')), ui.api.zh['appearance.edit'])
-    assert.equal(textOf(byAttr(tree, 'data-dws-entry-action', 'tools')), ui.api.zh['appearance.open'])
-    assert.equal(textOf(byAttr(tree, 'data-dws-entry-action', 'children')), ui.api.zh['appearance.manage'])
+    assert.equal(entryActions.length, 4, 'primary and secondary entries each carry one light chevron')
+    for (const action of entryActions) assert.equal(textOf(action), '›')
     assert.equal(elements(tree, node => typeof node.props.className === 'string' && node.props.className.includes('dws-entryArrow')).length, 0)
-    assert.equal(textOf(tree).includes('›'), false, 'no right-arrow glyph remains in the settings root')
     const cssText = String(ui.api.CSS)
     assert.ok(cssText.includes('.dws-stacked .dws-layerTop .dws-card{width:min(360px,calc(100vw - 56px));max-height:min(440px,calc(100vh - 130px));}'), 'child dialog is narrower and shorter than the parent card')
-    assert.ok(cssText.includes('.dws-card[data-dws-dialog="appearance"]{width:min(420px,calc(100vw - 32px));min-height:min(500px,calc(100vh - 80px));}'), 'settings root keeps a larger frame')
+    assert.ok(cssText.includes('.dws-card[data-dws-dialog="appearance"]{width:min(392px,calc(100vw - 32px));min-height:0;}'), 'settings root is compact and grows with content')
+    assert.ok(cssText.includes('.dws-livePreview{'), 'live preview styling exists')
+    assert.ok(cssText.includes('.dws-confirmModal{'), 'destructive reset uses an in-card confirm dialog')
+    assert.ok(cssText.includes('@media (prefers-reduced-motion:reduce){.dws-dialogCard *{animation:none!important;transition:none!important;}}'))
 
     // Clicking an entry opens a child dialog instead of expanding a dropdown.
     click(byAttr(tree, 'data-dws-open-sub', 'icon-color'))
@@ -339,11 +348,28 @@ test('workspace settings use progressive disclosure with nested sub-dialogs and 
     assert.equal(byAttr(tree, 'data-dws-color-grid', 'main').props.children.length, 30)
     assert.equal(byAttr(tree, 'data-dws-color-grid', 'text'), null)
     assert.equal(byAttr(tree, 'data-dws-subpanel', 'icon-color') !== null, true)
+    assert.ok(byAttr(tree, 'data-dws-sub-back', '1').props.className.includes('dws-backBtn'), 'child pages use a quiet back arrow')
+    assert.equal(byAttr(tree, 'data-dws-reset', '1'), null, 'reset lives only on the primary page')
+    assert.equal(buttonWithText(tree, ui.api.zh.cancel), null, 'child pages have one primary action only')
+
+    // Invalid hex keeps the previous colour, shows inline help, then clears after a valid value.
+    const colorBefore = ui.api.effectiveEntry('src').color
+    let hexInput = elements(tree, node => node.props.className === 'dws-customInput' && typeof node.props.onChange === 'function')[0]
+    hexInput.props.onChange({ target: { value: '#12' } })
+    tree = ui.renderDialog(opened)
+    assert.ok(byAttr(tree, 'data-dws-color-error', '1') !== null)
+    assert.equal(textOf(byAttr(tree, 'data-dws-color-error', '1')), ui.api.zh.colorInvalid)
+    assert.equal(ui.api.effectiveEntry('src').color, colorBefore)
+    hexInput = elements(tree, node => node.props.className === 'dws-customInput' && typeof node.props.onChange === 'function')[0]
+    hexInput.props.onChange({ target: { value: '#112233' } })
+    tree = ui.renderDialog(opened)
+    assert.equal(byAttr(tree, 'data-dws-color-error', '1'), null)
+    assert.equal(ui.api.effectiveEntry('src').color, '#112233')
 
     // Saving a child dialog returns to the previous settings page instead of closing everything.
     const saveButton = byAttr(tree, 'data-dws-save', '1')
     assert.ok(saveButton !== null)
-    assert.equal(textOf(saveButton), ui.api.zh['sub.save'])
+    assert.equal(textOf(saveButton), ui.api.zh.done)
     click(saveButton)
     assert.equal(ui.api.getDialog().mode, undefined)
     assert.equal(ui.api.getDialog().workspaceId, 'src')
@@ -371,15 +397,12 @@ test('workspace settings use progressive disclosure with nested sub-dialogs and 
     const colorsBefore = storage.getItem(COLORS)
     click(autoColorButton)
     tree = ui.renderDialog(opened)
-    assert.equal(storage.getItem(COLORS), colorsBefore, 'first click only asks for confirmation')
-    assert.ok(byAttr(tree, 'data-dws-confirm-bar', 'auto-color') !== null)
-    click(byAttr(tree, 'data-dws-confirm-ok', 'auto-color'))
-    tree = ui.renderDialog(opened)
-    assert.notEqual(storage.getItem(COLORS), colorsBefore, 'confirmed auto colour only edits this workspace')
+    assert.notEqual(storage.getItem(COLORS), colorsBefore, 'auto colour applies immediately without a second confirmation')
+    assert.equal(byAttr(tree, 'data-dws-confirm-bar', 'auto-color'), null)
     const onlyEntry = JSON.parse(storage.getItem(COLORS))
     assert.deepEqual(Object.keys(onlyEntry), ['src'])
 
-    // The opacity slider writes only this workspace's opacity immediately.
+    // The opacity slider writes only this workspace's opacity immediately; reset is immediate too.
     click(byAttr(tree, 'data-dws-sub-back', '1'))
     tree = ui.renderDialog(payload)
     const slider = byAttr(tree, 'data-dws-opacity-input', '1')
@@ -391,33 +414,28 @@ test('workspace settings use progressive disclosure with nested sub-dialogs and 
     assert.equal(textOf(byAttr(tree, 'data-dws-opacity-value', '1')), '35%')
     assert.equal(byAttr(tree, 'data-dws-opacity-reset', '1').props.disabled, false)
     click(byAttr(tree, 'data-dws-opacity-reset', '1'))
-    tree = ui.renderDialog(payload)
-    assert.equal(ui.api.readWorkspaceOpacity('src'), 35, 'first reset click only asks for confirmation')
-    assert.ok(byAttr(tree, 'data-dws-confirm-bar', 'opacity') !== null)
-    click(byAttr(tree, 'data-dws-confirm-ok', 'opacity'))
-    assert.equal(storage.getItem(ui.api.WORKSPACE_OPACITY_KEY), null)
+    assert.equal(storage.getItem(ui.api.WORKSPACE_OPACITY_KEY), null, 'opacity reset writes immediately')
     tree = ui.renderDialog(payload)
     assert.equal(byAttr(tree, 'data-dws-opacity-input', '1').props.value, 100)
     assert.equal(byAttr(tree, 'data-dws-opacity-reset', '1').props.disabled, true)
 
-    // Reset restores appearance too, including an explicitly saved opacity.
-    click(byAttr(tree, 'data-dws-open-sub', 'icon-color'))
-    tree = ui.renderDialog(ui.api.getDialog())
-    const colorButtons = elements(byAttr(tree, 'data-dws-color-grid', 'main'), node => node.type === 'button')
-    assert.equal(colorButtons.length, 30)
-    // Choosing a swatch overrides the colour and clears background inheritance.
-    colorButtons[0].props.onClick()
-    assert.equal(ui.api.effectiveEntry('src').color, '#4C8DFF')
-    click(byAttr(tree, 'data-dws-sub-back', '1'))
-    tree = ui.renderDialog(payload)
+    // Reset restores appearance too, including an explicitly saved opacity, behind a small in-card dialog.
     byAttr(tree, 'data-dws-opacity-input', '1').props.onChange({ target: { value: '40' } })
     tree = ui.renderDialog(payload)
-    const foot = elements(tree, node => node.props.className === 'dws-foot')[0]
-    click(buttonWithText(foot, ui.api.zh.reset))
+    click(byAttr(tree, 'data-dws-reset', '1'))
     tree = ui.renderDialog(payload)
-    assert.notEqual(storage.getItem(COLORS), null, 'first reset click does not wipe appearance')
-    assert.equal(ui.api.readWorkspaceOpacity('src'), 40, 'first reset click does not reset opacity')
-    assert.ok(byAttr(tree, 'data-dws-confirm-bar', 'reset') !== null)
+    assert.ok(byAttr(tree, 'data-dws-reset-confirm', '1') !== null, 'reset opens an in-card confirmation dialog')
+    assert.equal(byAttr(tree, 'data-dws-confirm-bar', 'reset'), null)
+    assert.equal(buttonWithText(tree, ui.api.zh.cancel), null, 'the root footer no longer has a Cancel button')
+    assert.notEqual(storage.getItem(COLORS), null, 'opening the confirmation does not wipe appearance')
+    assert.equal(ui.api.readWorkspaceOpacity('src'), 40)
+    click(byAttr(tree, 'data-dws-confirm-cancel', 'reset'))
+    tree = ui.renderDialog(payload)
+    assert.equal(byAttr(tree, 'data-dws-reset-confirm', '1'), null, 'cancel closes the confirmation dialog')
+    assert.notEqual(storage.getItem(COLORS), null)
+    assert.equal(ui.api.readWorkspaceOpacity('src'), 40)
+    click(byAttr(tree, 'data-dws-reset', '1'))
+    tree = ui.renderDialog(payload)
     click(byAttr(tree, 'data-dws-confirm-ok', 'reset'))
     tree = ui.renderDialog(payload)
     assert.deepEqual(JSON.parse(storage.getItem(COLORS) || '{}'), {}, 'confirmed reset clears only the stored appearance entry')
@@ -432,13 +450,15 @@ test('workspace settings use progressive disclosure with nested sub-dialogs and 
 test('the settings entry opens sub-workspace management and returns to settings', () => {
   const storage = new MemoryStorage({ [REL]: JSON.stringify({ version: 1, parents: { src: 'sibling' } }) })
   const ui = makeUi(storage)
-  const payload = { workspaceId: 'sibling', displayTitle: 'Other', path: 'C:\\work\\other' }
+  const payload = { workspaceId: 'sibling', displayTitle: 'Other', path: 'C:\\\\work\\\\other' }
   const originalDocument = globalThis.document
   globalThis.document = { activeElement: null, querySelector() { return null }, querySelectorAll() { return [] } }
   try {
     let tree = ui.renderDialog(payload)
-    assert.ok(textOf(byAttr(tree, 'data-dws-manage-children', '1')).includes('2 ' + ui.api.zh['sub.count']))
-    click(byAttr(tree, 'data-dws-manage-children', '1'))
+    const manage = byAttr(tree, 'data-dws-manage-children', '1')
+    assert.ok(textOf(manage).includes(ui.api.zh['sub.title']))
+    assert.ok(textOf(manage).includes('2 ' + ui.api.zh['sub.count']))
+    click(manage)
     const opened = ui.api.getDialog()
     assert.equal(opened.mode, 'manage')
     assert.equal(opened.parentId, 'sibling')

@@ -286,7 +286,7 @@ test('workspace settings use progressive disclosure with nested sub-dialogs and 
   const ui = makeUi(storage)
   const payload = { workspaceId: 'src', displayTitle: 'Project', path: 'C:\\work\\proj' }
   const originalDocument = globalThis.document
-  globalThis.document = { activeElement: null, querySelector() { return null }, querySelectorAll() { return [] } }
+  globalThis.document = { activeElement: null, body: { hasAttribute() { return false } }, documentElement: { hasAttribute() { return false } }, querySelector() { return null }, querySelectorAll() { return [] } }
   try {
     let tree = ui.renderDialog(payload)
     assert.equal(tree.props['data-dws-dialog'], 'appearance')
@@ -364,19 +364,37 @@ test('workspace settings use progressive disclosure with nested sub-dialogs and 
     assert.equal(opened.section, 'tools')
     tree = ui.renderDialog(opened)
     assert.ok(byAttr(tree, 'data-dws-subpanel', 'tools') !== null)
-    assert.ok(buttonWithText(tree, ui.api.zh.autoSort) !== null)
+    assert.equal(buttonWithText(tree, ui.api.zh.autoSort), null, 'auto sort was removed')
+    assert.equal(buttonWithText(tree, ui.api.zh.autoColorAll), null, 'global auto colour was removed')
+    const autoColorButton = buttonWithText(tree, ui.api.zh.autoColor)
+    assert.ok(autoColorButton !== null)
+    const colorsBefore = storage.getItem(COLORS)
+    click(autoColorButton)
+    tree = ui.renderDialog(opened)
+    assert.equal(storage.getItem(COLORS), colorsBefore, 'first click only asks for confirmation')
+    assert.ok(byAttr(tree, 'data-dws-confirm-bar', 'auto-color') !== null)
+    click(byAttr(tree, 'data-dws-confirm-ok', 'auto-color'))
+    tree = ui.renderDialog(opened)
+    assert.notEqual(storage.getItem(COLORS), colorsBefore, 'confirmed auto colour only edits this workspace')
+    const onlyEntry = JSON.parse(storage.getItem(COLORS))
+    assert.deepEqual(Object.keys(onlyEntry), ['src'])
 
-    // The opacity slider writes the shared workspace opacity immediately.
+    // The opacity slider writes only this workspace's opacity immediately.
     click(byAttr(tree, 'data-dws-sub-back', '1'))
     tree = ui.renderDialog(payload)
     const slider = byAttr(tree, 'data-dws-opacity-input', '1')
     slider.props.onChange({ target: { value: '35' } })
-    assert.equal(storage.getItem(ui.api.WORKSPACE_OPACITY_KEY), '35')
+    assert.deepEqual(JSON.parse(storage.getItem(ui.api.WORKSPACE_OPACITY_KEY)), { version: 1, values: { src: 35 } })
+    assert.equal(ui.api.readWorkspaceOpacity('work'), 100, 'another workspace stays fully opaque')
     tree = ui.renderDialog(payload)
     assert.equal(byAttr(tree, 'data-dws-opacity-input', '1').props.value, 35)
     assert.equal(textOf(byAttr(tree, 'data-dws-opacity-value', '1')), '35%')
     assert.equal(byAttr(tree, 'data-dws-opacity-reset', '1').props.disabled, false)
     click(byAttr(tree, 'data-dws-opacity-reset', '1'))
+    tree = ui.renderDialog(payload)
+    assert.equal(ui.api.readWorkspaceOpacity('src'), 35, 'first reset click only asks for confirmation')
+    assert.ok(byAttr(tree, 'data-dws-confirm-bar', 'opacity') !== null)
+    click(byAttr(tree, 'data-dws-confirm-ok', 'opacity'))
     assert.equal(storage.getItem(ui.api.WORKSPACE_OPACITY_KEY), null)
     tree = ui.renderDialog(payload)
     assert.equal(byAttr(tree, 'data-dws-opacity-input', '1').props.value, 100)
@@ -396,9 +414,16 @@ test('workspace settings use progressive disclosure with nested sub-dialogs and 
     tree = ui.renderDialog(payload)
     const foot = elements(tree, node => node.props.className === 'dws-foot')[0]
     click(buttonWithText(foot, ui.api.zh.reset))
-    assert.deepEqual(JSON.parse(storage.getItem(COLORS) || '{}'), {}, 'reset clears the stored appearance entry')
-    assert.equal(storage.getItem(ui.api.WORKSPACE_OPACITY_KEY), null, 'reset also restores full opacity')
-    assert.equal(ui.api.readWorkspaceOpacity(), 100)
+    tree = ui.renderDialog(payload)
+    assert.notEqual(storage.getItem(COLORS), null, 'first reset click does not wipe appearance')
+    assert.equal(ui.api.readWorkspaceOpacity('src'), 40, 'first reset click does not reset opacity')
+    assert.ok(byAttr(tree, 'data-dws-confirm-bar', 'reset') !== null)
+    click(byAttr(tree, 'data-dws-confirm-ok', 'reset'))
+    tree = ui.renderDialog(payload)
+    assert.deepEqual(JSON.parse(storage.getItem(COLORS) || '{}'), {}, 'confirmed reset clears only the stored appearance entry')
+    assert.equal(storage.getItem(ui.api.WORKSPACE_OPACITY_KEY), null, 'confirmed reset also restores full opacity')
+    assert.equal(ui.api.readWorkspaceOpacity('src'), 100)
+    assert.equal(ui.api.readWorkspaceOpacity('work'), 100)
   } finally {
     globalThis.document = originalDocument
   }

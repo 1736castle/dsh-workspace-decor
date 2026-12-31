@@ -21,13 +21,13 @@ DSH 侧栏里每个工作区是一个项目块：项目行和它下面的会话�
 
 ### 本次新增：父工作区卡片、透明度、折叠联动与拖拽关系
 
-- **折叠联动**：在侧栏收起一个主工作区时，挂在它下面的逻辑子工作区会一起隐藏；重新展开后子工作区和更下一层都会回来。子工作区自己也能单独收起。有原生子工作区的主工作区跟随 DSH 原生折叠状态；叶子工作区如果挂了逻辑子工作区，插件会在它标题前加一个自己的 ▾/▸ 小箭头，默认展开，点一下收起全部后代，再点展开，箭头状态会记在本机。
+- **折叠联动**：在侧栏收起一个主工作区时，挂在它下面的逻辑子工作区会一起隐藏；重新展开后子工作区和更下一层都会回来。有原生子工作区的主工作区跟随 DSH 原生折叠状态；叶子工作区如果挂了逻辑子工作区，插件会把 ▾/▸ 三角形放到该工作区的头像上（默认展开，点头像收起全部后代，再点展开），并记住折叠状态。三角形和头像合并成一个点击区域，不再另外放独立箭头按钮。
 - **拖拽调整关系**：把工作区行拖到另一个工作区行上，按落点位置分三种：上 1/4 或下 1/4 = 成为同级、放在目标上方或下方；中间一半 = 成为目标的子工作区（追加到现有子工作区后面）。跨原生父级也可以拖，不能拖到自身或自己的后代上。拖拽只改逻辑关系与兄弟顺序，依旧不动真实文件夹。
 - **父工作区卡片**：一个父工作区连同它下面所有可见的子工作区合成一张圆角卡片：同一片不透明底色、左侧色条和细边框，成员之间没有空隙。子工作区全部收起后，父工作区仍保留自己的卡片，不会突然变回普通行。
-- **透明度可调**：工作区默认完全不透明，不再一层层叠半透明色。可以在 **工作区设置 → 透明度滑条** 直接调整，也可以点「关注会话」右上角的 🎨，拖动「工作区不透明度」在 0%～100% 之间调整（每格 5%）；旁边的「恢复默认」一键回到 100%。界面上的百分比、滑条和按钮状态会同步更新，设置自动记住。
-- **渐进式设置页与子弹窗**：右键工作区只有 **工作区设置** 和 **新建子工作区**（独立加号图标）两个入口，不再有“移动到其他工作区”。设置页首屏只放 **不透明度滑条**（0%～100%，每格 5%，可单独恢复 100%）和几行入口：图标与颜色、标题文字颜色、工具、管理子工作区。入口右侧用「编辑 / 打开 / 管理」文字小标签提示操作，不用右箭头以免像下拉；点任一入口会打开叠在原设置页上的**更小子弹窗**（宽度和高度都小于父卡片），左上有返回键；图标盘、30 色盘、继承父工作区、批量工具分别放在对应子弹窗里，不再用手风琴下拉。子弹窗底部点「保存」或「返回」都会回到上一页设置首屏，不会直接关掉整个设置。
+- **透明度可按工作区单独调整**：工作区默认完全不透明，不再一层层叠半透明色。右键工作区 → **工作区设置**，首屏的「不透明度」滑条只作用于当前工作区（0%～100%，每格 5%）；「恢复 100%」和「恢复默认」执行前会先弹出确认。关注会话右上角 🎨 只管关注面板自己的配色，不再出现全局工作区透明度控件。
+- **渐进式设置页与子弹窗**：右键工作区只有 **工作区设置** 和 **新建子工作区**（独立加号图标）两个入口，不再有“移动到其他工作区”。点工作区头像不再直接弹设置页；设置只从右键菜单的「工作区设置」进入。设置页首屏只放当前工作区的 **不透明度滑条**（0%～100%，每格 5%，可单独恢复 100%）和几行入口：图标与颜色、标题文字颜色、工具、管理子工作区。入口右侧用「编辑 / 打开 / 管理」文字小标签提示操作，不用右箭头以免像下拉；点任一入口会打开叠在原设置页上的**更小子弹窗**（宽度和高度都小于父卡片），左上有返回键；图标盘、30 色盘、继承父工作区、当前工作区自动配色分别放在对应子弹窗里，不再用手风琴下拉。子弹窗底部点「保存」或「返回」都会回到上一页设置首屏，不会直接关掉整个设置。「恢复默认」「恢复 100%」「自动配色」执行前会先弹确认，避免误点；批量自动排序和“一键设置全部配色”已移除。
 - **当前工作区更醒目**：正在使用的工作区行使用更浓的同色底、更亮的左侧粗色条和光晕、2px 外圈、2px 图标环以及加粗标题；它所在的整个项目区块也加深底色和边框。颜色仍由项目自身配色派生，不遮住文字。
-- **新增本地存储**：兄弟顺序单独存于 `dsh-workspace-decor.relation-order.v1`，折叠状态单独存于 `dsh-workspace-decor.relation-collapsed.v1`，工作区不透明度存于 `dsh-workspace-decor.v1.workspace-opacity`（默认 100% 时不写存储），原有关系表格式不变。
+- **新增本地存储**：兄弟顺序单独存于 `dsh-workspace-decor.relation-order.v1`，折叠状态单独存于 `dsh-workspace-decor.relation-collapsed.v1`，各工作区的不透明度存于 `dsh-workspace-decor.v1.workspace-opacity`，格式为 `{"version":1,"values":{"<工作区id>":0～100}}`（某个工作区为默认 100% 时不写；旧版单个数值会自动迁移为所有工作区同值），原有关系表格式不变。
 
 ### 功能
 
@@ -49,7 +49,7 @@ DSH 侧栏里每个工作区是一个项目块：项目行和它下面的会话�
 - `npm run check:client-id`：检查 `package.json` 的 `name`、`cordis.patch.yml` 的 `insert.name` 与 `client.js` 注册 id 三者一致。
 - `npm run check:compat`：检查打包清单、客户端服务注入声明、关系表实现和宿主端无文件/路径移动能力。
 - `npm test`：运行注册 id 检查、兼容检查和完整自动测试；需要 Node.js 22 或更高版本。
-- 测试覆盖：关系表解析、父子环与自指拒绝、失效父级和孤儿清理、原子写入失败与回滚、重启持久化、默认工作区本地化、关系对话框交互、拖拽成子级/同级与排序持久化、原生折叠隐藏子级、叶子逻辑父的显式折叠按钮与折叠状态重载保留、嵌套分支单独收起、父工作区卡片保留、默认不透明与透明度混色/滑条/恢复默认/重载读取、新文案中英文齐全，以及配色/现有功能不回归。
+- 测试覆盖：关系表解析、父子环与自指拒绝、失效父级和孤儿清理、原子写入失败与回滚、重启持久化、默认工作区本地化、关系对话框交互、拖拽成子级/同级与排序持久化、原生折叠隐藏子级、头像集成折叠三角/悬停与点击行为、逻辑父折叠状态重载保留、嵌套分支单独收起、父工作区卡片保留、默认不透明与按工作区透明度混色/滑条/恢复默认确认/重载读取、旧透明度值迁移、新文案中英文齐全，以及配色/现有功能不回归。
 
 ### 存储与兼容
 
@@ -58,7 +58,7 @@ DSH 侧栏里每个工作区是一个项目块：项目行和它下面的会话�
 - 逻辑工作区关系：`dsh-workspace-decor.relations.v1`，内容为带版本号的 `childId → parentId` 表；只存于本机浏览器。
 - 兄弟顺序：`dsh-workspace-decor.relation-order.v1`，内容为 `{"version":1,"orders":{"<父工作区id或空串根级>":["子id", ...]}}`；只存于本机浏览器。
 - 叶子父级折叠状态：`dsh-workspace-decor.relation-collapsed.v1`，内容为 `{"version":1,"collapsed":["<收起的工作区id>", ...]}`；只存于本机浏览器。
-- 工作区不透明度：`dsh-workspace-decor.v1.workspace-opacity`，内容为 `0`～`100` 的整数（步进 5）；默认值 100 时删除该项；只存于本机浏览器。
+- 工作区不透明度：`dsh-workspace-decor.v1.workspace-opacity`，内容为 `{"version":1,"values":{"<工作区id>":0～100}}`；每格 5，某个工作区默认 100 时删除对应项，全部为默认时删除整个键；旧版单值会自动迁移；只存于本机浏览器。
 - 诊断：`dsh-workspace-decor.v1.diagnostics` 记录着色项目数、标签挂载和当前关系数量等。关系表写入失败时，对话框显示具体错误，原关系保持不变。
 - 卸载插件不会删除或移动任何工作区文件夹，也不会修改 DSH 的工作区路径记录。
 
@@ -89,13 +89,13 @@ Every workspace in the DSH sidebar is a project block: a project row plus its se
 
 ### Added: parent-workspace cards, opacity, collapse sync and drag relations
 
-- **Collapse follows the logical tree** — collapsing a main workspace in the sidebar hides its logical sub-workspaces too; expanding it brings them (and deeper levels) back. A sub-workspace can also be collapsed on its own. Native parents follow DSH's own expand/collapse state; a leaf workspace with logical children gets a plugin-owned ▾/▸ caret before its title (expanded by default, collapses every descendant, persisted locally).
+- **Collapse follows the logical tree** — collapsing a main workspace in the sidebar hides its logical sub-workspaces too; expanding it brings them (and deeper levels) back. Native parents follow DSH's own expand/collapse state; a leaf workspace with logical children shows a plugin-owned ▾/▸ triangle inside its workspace avatar (expanded by default, clicking the avatar collapses every descendant, clicking again expands), and the state is persisted locally. The triangle and avatar form one click target; no separate caret button is added.
 - **Drag to change the relation** — drag a workspace row onto another workspace row. The top or bottom quarter = sibling directly above or below the target; the middle half = become a child of the target (appended after its existing children). Drops cross native parents, and self/descendant drops are rejected. Only the logical relation and sibling order change; folders stay untouched.
 - **Parent-workspace cards** — a parent workspace and all of its visible sub-workspaces form one rounded card: one opaque background, a left accent stripe and a thin outline, with no gaps between members. When every child is collapsed the parent keeps its own card instead of falling back to a plain row.
-- **Adjustable opacity** — workspace surfaces are fully opaque by default instead of stacking translucent washes. Drag the **Workspace opacity** slider directly in **Workspace settings**, or open the appearance palette with 🎨 at the top-right of **Followed conversations**; either way it runs from 0% to 100% in 5% steps and its reset restores 100%. The percentage, slider and button state update together and the choice is remembered.
-- **Progressive settings with child dialogs** — the workspace context menu has **Workspace settings** and **New sub-workspace** (with its own plus icon); the move entries are gone. The first view shows only the **opacity slider** (0%–100%, 5% steps, with a reset to 100%) and a short list: Icon and colour, Title text colour, Tools, and Manage sub-workspaces. Each entry shows a small text action tag (Edit / Open / Manage) instead of a right chevron, so it does not look like a dropdown. Clicking an entry opens a **smaller child dialog** stacked on the settings card (both narrower and shorter than the parent), with a Back button; palettes, parent inheritance and bulk tools live inside those child dialogs. The child footer's Save and Back buttons both return to the previous settings page instead of closing the whole dialog.
+- **Per-workspace opacity** — workspace surfaces are fully opaque by default instead of stacking translucent washes. In **Workspace settings**, the first-view opacity slider changes only the current workspace (0%–100%, 5% steps); Reset to 100% and Reset defaults ask for confirmation before applying. The 🎨 palette on Followed conversations only controls that panel's own colours; the global workspace-opacity controls were removed.
+- **Progressive settings with child dialogs** — the workspace context menu has **Workspace settings** and **New sub-workspace** (with its own plus icon); the move entries are gone. Clicking a workspace avatar no longer opens settings directly; settings are entered from the **Workspace settings** context-menu item. The first view shows only the current workspace's **opacity slider** (0%–100%, 5% steps, with its own reset to 100%) and a short list: Icon and colour, Title text colour, Tools, and Manage sub-workspaces. Each entry shows a small text action tag (Edit / Open / Manage) instead of a right chevron, so it does not look like a dropdown. Clicking an entry opens a **smaller child dialog** stacked on the settings card (both narrower and shorter than the parent), with a Back button; palettes, parent inheritance and auto-colour for the current workspace live inside those child dialogs. The child footer's Save and Back buttons both return to the previous settings page instead of closing the whole dialog. Reset defaults, Reset to 100% and Auto-colour ask for confirmation first; bulk auto-sort and colour-all were removed.
 - **Stronger active workspace highlight** — the active workspace row gets a richer matching tint, a brighter thicker left accent with a glow, a 2px outline, a 2px icon ring and a bold title; its whole project section also deepens its wash and border.
-- **New local storage** — sibling order lives in `dsh-workspace-decor.relation-order.v1`, leaf-parent collapse state lives in `dsh-workspace-decor.relation-collapsed.v1`, and workspace opacity lives in `dsh-workspace-decor.v1.workspace-opacity` (deleted at the 100% default); the original relation format is unchanged.
+- **New local storage** — sibling order lives in `dsh-workspace-decor.relation-order.v1`, leaf-parent collapse state lives in `dsh-workspace-decor.relation-collapsed.v1`, and per-workspace opacity lives in `dsh-workspace-decor.v1.workspace-opacity` as `{"version":1,"values":{"<workspace id>":0-100}}` (a workspace at the 100% default is omitted; a legacy single number migrates to every workspace); the original relation format is unchanged.
 
 ### What it does
 
@@ -117,7 +117,7 @@ Install from the DSH plugin market (search `dsh-workspace-decor`) or install thi
 - `npm run check:client-id` — verify that `package.json` `name`, `cordis.patch.yml` `insert.name` and the registration id in `client.js` are identical.
 - `npm run check:compat` — verify the packed file list, client service declarations, relation-table implementation and that the host has no file or registry-path move capability.
 - `npm test` — run registration, compatibility and all automated tests; requires Node.js 22 or newer.
-- Coverage includes relation parsing, cycle/self-parent rejection, invalid-parent and orphan handling, atomic write failure and rollback, persistence across reloads, default-workspace localization, relation-dialog interaction and regressions for existing colour and workspace features.
+- Coverage includes relation parsing, cycle/self-parent rejection, invalid-parent and orphan handling, atomic write failure and rollback, persistence across reloads, default-workspace localization, relation-dialog interaction, drag planning and ordering, collapse sync including the avatar triangle, parent cards, per-workspace opacity with defaults/mixing/slider/confirmation/migration/reload, progressive settings and confirmation flows, direct-child management, and regressions for existing colour and workspace features.
 
 ### Storage and compatibility
 

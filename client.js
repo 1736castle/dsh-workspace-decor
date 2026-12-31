@@ -626,11 +626,12 @@ window.__ModuleLoader__.load({
       'width:11px;height:11px;display:flex;align-items:center;justify-content:center;border-radius:50%;',
       'background:var(--dws-accent-soft,rgba(128,128,128,.22));color:var(--dws-accent,currentColor);',
       'font-size:8px;line-height:1;z-index:2;opacity:.82;pointer-events:none;transition:opacity .15s ease,transform .15s ease;}',
-      '[data-dws-ws-toggle]:hover::after,[data-dws-ws-toggle]:focus-visible::after{opacity:1;transform:scale(1.15);}',
+      '[data-dws-ws-toggle]:hover::after,[data-dws-ws-toggle]:focus-visible::after{opacity:0;transform:none;}',
+      '[data-dws-ws-toggle]:hover::before,[data-dws-ws-toggle]:focus-visible::before{opacity:0!important;}',
       '[data-dws-ws-toggle]:hover{background:var(--dws-accent-soft,rgba(128,128,128,.14));border-radius:6px;}',
       '[data-dws-ws-toggle]:hover .dws-wsCount,[data-dws-ws-toggle]:focus-visible .dws-wsCount{display:flex;}',
       '.dws-wsCount{position:absolute;inset:0;display:none;align-items:center;justify-content:center;border-radius:6px;',
-      'background:var(--dws-accent-soft,rgba(128,128,128,.18));color:var(--dws-accent,currentColor);',
+      'background:var(--dws-count-bg,#4C8DFF);color:var(--dws-count-fg,#fff);',
       'font-size:11px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-.02em;',
       'pointer-events:none;z-index:1;}',
       '.dws-confirmBar{display:flex;flex-direction:column;gap:8px;padding:9px 10px;border-radius:8px;',
@@ -1913,6 +1914,8 @@ window.__ModuleLoader__.load({
       dropAttr(node, 'data-dws-toggle-expanded')
       dropAttr(node, 'data-dws-toggle-count')
       dropAttr(node, 'title')
+      if (node.style.getPropertyValue('--dws-count-bg') !== '') node.style.removeProperty('--dws-count-bg')
+      if (node.style.getPropertyValue('--dws-count-fg') !== '') node.style.removeProperty('--dws-count-fg')
       for (const badge of node.querySelectorAll('[data-dws-ws-count]')) badge.remove()
     }
     function removeRelationToggles() {
@@ -1943,6 +1946,10 @@ window.__ModuleLoader__.load({
         setAttr(avatar, 'title', label)
         setAttr(avatar, 'data-dws-toggle-glyph', isCollapsed ? '▸' : '▾')
         const count = subCounts instanceof Map && subCounts.has(id) ? subCounts.get(id) : 0
+        const countEntry = effectiveEntry(id)
+        const countBg = typeof countEntry.color === 'string' && countEntry.color !== '' ? countEntry.color : '#4C8DFF'
+        setVar(avatar, '--dws-count-bg', countBg)
+        setVar(avatar, '--dws-count-fg', luminanceOf(countBg) > 0.55 ? '#101418' : '#ffffff')
         setAttr(avatar, 'data-dws-toggle-count', String(count))
         let badge = avatar.querySelector('[data-dws-ws-count]')
         if (badge === null || badge === undefined) {

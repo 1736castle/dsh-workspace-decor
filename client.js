@@ -518,6 +518,26 @@ window.__ModuleLoader__.load({
       '.dws-livePreview{display:flex;align-items:center;gap:10px;min-width:0;padding:10px 12px;border-radius:10px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.24));box-sizing:border-box;transition:background .18s ease,border-color .18s ease,color .18s ease;}',
       '.dws-livePreviewTitle{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:600;}',
       '.dws-livePreviewCount{flex:0 0 auto;font-size:11px;font-weight:700;opacity:.75;font-variant-numeric:tabular-nums;}',
+      '.dws-cardHero{display:flex;flex-direction:column;gap:9px;padding:12px;border-radius:12px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.24));box-sizing:border-box;transition:background .18s ease,border-color .18s ease,color .18s ease;}',
+      '.dws-heroTop{display:flex;align-items:center;gap:10px;min-width:0;}',
+      '.dws-heroIconBtn{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;padding:3px;margin:-3px;border:0;border-radius:10px;background:transparent;color:inherit;font:inherit;cursor:pointer;transition:background .15s ease,box-shadow .15s ease;}',
+      '.dws-heroIconBtn:hover,.dws-heroIconBtn[aria-expanded="true"]{background:rgba(128,128,128,.22);box-shadow:0 0 0 1px rgba(128,128,128,.28);}',
+      '.dws-heroText{flex:1 1 auto;min-width:0;}',
+      '.dws-heroTitle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:16px;line-height:1.35;}',
+      '.dws-heroTitleBtn{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:1px 4px;margin:-1px -4px;border:0;border-radius:6px;background:transparent;color:inherit;font:inherit;font-weight:inherit;text-align:left;cursor:pointer;transition:background .15s ease;}',
+      '.dws-heroTitleBtn:hover,.dws-heroTitleBtn[aria-expanded="true"]{background:rgba(128,128,128,.22);}',
+      '.dws-heroMeta{display:flex;flex-wrap:wrap;align-items:center;gap:6px;}',
+      '.dws-metaChip{display:inline-flex;align-items:center;gap:5px;max-width:100%;min-height:26px;padding:3px 8px;border:1px solid rgba(128,128,128,.26);border-radius:999px;background:rgba(128,128,128,.14);color:inherit;font:inherit;font-size:11px;line-height:1.2;cursor:pointer;box-sizing:border-box;white-space:nowrap;transition:background .15s ease,border-color .15s ease;}',
+      '.dws-metaChip:hover,.dws-metaChip[aria-expanded="true"]{background:rgba(128,128,128,.26);border-color:rgba(128,128,128,.4);}',
+      '.dws-metaGlyph{font-size:11px;font-weight:600;opacity:.8;}',
+      '.dws-metaValue{font-variant-numeric:tabular-nums;font-weight:600;}',
+      '.dws-metaSwatch{width:9px;height:9px;border-radius:50%;border:1px solid rgba(0,0,0,.18);box-sizing:border-box;flex:0 0 auto;}',
+      '.dws-heroIconBtn:focus-visible,.dws-heroTitleBtn:focus-visible,.dws-metaChip:focus-visible{outline:2px solid rgba(128,128,128,.7);outline-offset:2px;}',
+      '.dws-inlineBubble{position:relative;margin-top:-2px;padding:12px;border-radius:12px;box-sizing:border-box;background:var(--dsw-alias-bg-base,#161616);border:1px solid var(--dsw-alias-border-l3,rgba(128,128,128,.35));box-shadow:0 12px 30px rgba(0,0,0,.28);animation:dwsBubbleReveal .18s cubic-bezier(.2,.8,.2,1);transform-origin:top center;}',
+      '.dws-inlineBubble::before{content:"";position:absolute;top:-5px;left:26px;width:9px;height:9px;transform:rotate(45deg);background:var(--dsw-alias-bg-base,#161616);border-left:1px solid var(--dsw-alias-border-l3,rgba(128,128,128,.35));border-top:1px solid var(--dsw-alias-border-l3,rgba(128,128,128,.35));}',
+      '.dws-inlineSection{display:flex;flex-direction:column;gap:10px;min-width:0;}',
+      '.dws-inlineStatus{margin:-2px 0 0;padding:0 2px;font-size:12px;}',
+      '@keyframes dwsBubbleReveal{from{opacity:0;transform:translateY(-4px) scale(.985);}to{opacity:1;transform:none;}}',
       '.dws-appearanceFoot{justify-content:space-between;align-items:center;}',
       '.dws-resetLink{border-color:transparent;background:transparent;padding:0 4px;opacity:.68;}',
       '.dws-resetLink:hover{background:transparent;opacity:1;text-decoration:underline;}',
@@ -1404,7 +1424,12 @@ window.__ModuleLoader__.load({
       if (typeof color !== 'string' || !color.startsWith('#') || color.length !== 7) return 'transparent'
       if (opacity <= 0) return 'transparent'
       const base = surface || defaultWorkspaceSurface()
-      const solid = 'color-mix(in srgb, ' + color + ' ' + weight + '%, ' + base + ')'
+      /* The opaque end must read as a real coloured card, not a faint dark
+       * wash that lets the wallpaper look as if it is showing through. Keep
+       * it fully opaque and raise the colour share; the slider then mixes
+       * this solid endpoint with transparency as it moves below 100%. */
+      const solidWeight = Math.min(94, weight + 24)
+      const solid = 'color-mix(in srgb, ' + color + ' ' + solidWeight + '%, ' + base + ')'
       if (opacity >= 100) return solid
       return 'color-mix(in srgb, ' + solid + ' ' + opacity + '%, transparent)'
     }
@@ -3513,6 +3538,10 @@ window.__ModuleLoader__.load({
       return h('span', { className: className, style, 'aria-hidden': 'true' }, icon !== null ? icon : '●')
     }
 
+    /* One compact appearance card. Every editable part of the preview is the
+     * control: the icon, title and colour chips each expand an inline bubble
+     * below the preview, with the parent card still visible. Picking a preset
+     * applies immediately and folds the bubble back so the result is visible. */
     function DialogCard({ payload, workspaces }) {
       const entry = effectiveEntry(payload.workspaceId)
       const items = Array.isArray(workspaces) ? workspaces : []
@@ -3524,9 +3553,8 @@ window.__ModuleLoader__.load({
       const forest = relationForestOf(items, relationParents, false, relationOrders)
       const currentNode = forest.map.get(payload.workspaceId) || null
       const childCount = currentNode === null ? 0 : currentNode.children.length
-      const section = payload.mode === 'appearance-section' && (payload.section === 'icon-color' || payload.section === 'text' || payload.section === 'tools')
-        ? payload.section
-        : null
+      const heroTitle = payload.displayTitle || payload.workspaceId
+      const [expanded, setExpanded] = React.useState(null)
       const [colorText, setColorText] = React.useState(entry.color || '#4C8DFF')
       const [textColorText, setTextColorText] = React.useState(entry.textColor || '')
       const [toolMessage, setToolMessage] = React.useState({ kind: '', text: '' })
@@ -3536,7 +3564,14 @@ window.__ModuleLoader__.load({
       const [opacity, setOpacity] = React.useState(readWorkspaceOpacity(payload.workspaceId))
       React.useEffect(() => { setColorText(entry.color || '#4C8DFF'); setColorError(false) }, [entry.color])
       React.useEffect(() => { setTextColorText(entry.textColor || ''); setTextColorError(false) }, [entry.textColor])
-      React.useEffect(() => { setOpacity(readWorkspaceOpacity(payload.workspaceId)); setPendingConfirm(null); setColorError(false); setTextColorError(false) }, [payload.workspaceId])
+      React.useEffect(() => {
+        setOpacity(readWorkspaceOpacity(payload.workspaceId))
+        setExpanded(null)
+        setPendingConfirm(null)
+        setColorError(false)
+        setTextColorError(false)
+        setToolMessage({ kind: '', text: '' })
+      }, [payload.workspaceId])
       React.useEffect(() => {
         if (pendingConfirm !== 'reset') return undefined
         const cancel = () => setPendingConfirm(null)
@@ -3548,27 +3583,31 @@ window.__ModuleLoader__.load({
         scheduleSync()
       }
       const rootPayload = { workspaceId: payload.workspaceId, displayTitle: payload.displayTitle, path }
-      const originForSection = payload.originDialog !== null && typeof payload.originDialog === 'object' ? payload.originDialog : rootPayload
-      const openSection = (next) => openDialog({
-        mode: 'appearance-section',
-        section: next,
-        workspaceId: payload.workspaceId,
-        parentId: payload.parentId,
-        path,
-        displayTitle: payload.displayTitle,
-        originDialog: rootPayload,
-      })
+      const togglePanel = (name) => {
+        setPendingConfirm(null)
+        setToolMessage({ kind: '', text: '' })
+        setExpanded(current => current === name ? null : name)
+      }
+      const applyChoice = (patch) => {
+        apply(patch)
+        setPendingConfirm(null)
+        setExpanded(null)
+        setToolMessage({ kind: '', text: '' })
+      }
       const changeOpacity = (value) => {
         const next = normalizeWorkspaceOpacity(value)
         setWorkspaceOpacity(payload.workspaceId, next)
         setOpacity(next)
+        setExpanded(null)
         setPendingConfirm(null)
       }
       const resetAppearance = () => {
         apply({ icon: null, color: null, textColor: null, inheritBg: null, inheritText: null })
         setWorkspaceOpacity(payload.workspaceId, DEFAULT_WORKSPACE_OPACITY)
         setOpacity(DEFAULT_WORKSPACE_OPACITY)
+        setExpanded(null)
         setPendingConfirm(null)
+        setToolMessage({ kind: '', text: '' })
       }
       const changeTextColor = (value, inherit) => {
         apply({ textColor: value, inheritText: inherit })
@@ -3633,7 +3672,9 @@ window.__ModuleLoader__.load({
       const applyAutoColor = () => {
         const color = autoColorFor(payload.workspaceId)
         apply({ color, textColor: readableTextColor(color), inheritBg: null, inheritText: null })
+        setPendingConfirm(null)
         setToolMessage({ kind: 'ok', text: translate('autoColorDone') })
+        setExpanded(null)
       }
       const iconCell = (icon) =>
         h('button', {
@@ -3642,7 +3683,7 @@ window.__ModuleLoader__.load({
           className: 'dws-cell',
           'aria-pressed': entry.icon === icon ? 'true' : 'false',
           'aria-label': translate('iconOption') + ' ' + icon,
-          onClick: () => apply({ icon: entry.icon === icon ? null : icon }),
+          onClick: () => applyChoice({ icon: entry.icon === icon ? null : icon }),
         }, icon)
       const colorCell = (color) =>
         h('button', {
@@ -3653,7 +3694,7 @@ window.__ModuleLoader__.load({
           'aria-label': translate('color.' + color.id),
           title: translate('color.' + color.id),
           style: { background: color.value, color: color.value },
-          onClick: () => { setPendingConfirm(null); setColorError(false); apply({ color: entry.color === color.value ? null : color.value, inheritBg: null }) },
+          onClick: () => { setColorError(false); applyChoice({ color: entry.color === color.value ? null : color.value, inheritBg: null }) },
         })
       const textColorCell = (color) =>
         h('button', {
@@ -3664,12 +3705,11 @@ window.__ModuleLoader__.load({
           'aria-label': translate('textColor') + ' ' + translate('color.' + color.id),
           title: translate('color.' + color.id),
           style: { background: color.value, color: color.value },
-          onClick: () => { setPendingConfirm(null); setTextColorError(false); apply({ textColor: entry.textColor === color.value ? null : color.value, inheritText: null }) },
+          onClick: () => { setTextColorError(false); applyChoice({ textColor: entry.textColor === color.value ? null : color.value, inheritText: null }) },
         })
       const textSummary = entry.inheritText && parentId !== null
         ? translate('inherit')
         : (entry.textColor || translate('textColor.default'))
-      const iconSummary = (entry.icon || translate('icon.auto')) + ' · ' + (entry.color || '#4C8DFF')
       const cardStyle = entry.color ? { '--dws-accent': entry.color, '--dws-on-accent': luminanceOf(entry.color) > 0.55 ? '#101418' : '#ffffff' } : undefined
       const closeButton = h('button', {
         type: 'button',
@@ -3687,182 +3727,152 @@ window.__ModuleLoader__.load({
         },
       }, '×')
 
-      if (section !== null) {
-        const sectionTitle = section === 'icon-color' ? translate('appearance.iconColor') : (section === 'text' ? translate('textColor') : translate('tools'))
-        let body = null
-        if (section === 'icon-color') {
-          body = h('section', { className: 'dws-panel dws-subPanel', 'data-dws-subpanel': 'icon-color', 'aria-label': translate('appearance.iconColor') },
-            h('div', { className: 'dws-subGroup' },
-              h('div', { className: 'dws-label' }, translate('icon')),
-              h('div', { className: 'dws-grid', 'data-dws-icon-grid': '1' }, withCurrentIcon(entry.icon).map(iconCell)),
+      const panelTitle = expanded === 'icon' ? translate('appearance.editIcon')
+        : expanded === 'color' ? translate('appearance.editColor')
+          : expanded === 'text' ? translate('appearance.editText') : translate('tools')
+      let panelBody = null
+      if (expanded === 'icon') {
+        panelBody = h('div', { className: 'dws-inlineSection', 'data-dws-inline-section': 'icon' },
+          h('div', { className: 'dws-label' }, translate('icon')),
+          h('div', { className: 'dws-grid', 'data-dws-icon-grid': '1' }, withCurrentIcon(entry.icon).map(iconCell)),
+        )
+      } else if (expanded === 'color') {
+        panelBody = h('div', { className: 'dws-inlineSection', 'data-dws-inline-section': 'color' },
+          h('div', { className: 'dws-label' }, translate('color')),
+          h('div', { className: 'dws-cells', 'data-dws-color-grid': 'main' }, COLORS.map(colorCell)),
+          h('div', { className: 'dws-customBlock' },
+            h('div', { className: 'dws-custom' },
+              h('input', {
+                type: 'color',
+                className: 'dws-colorPicker',
+                value: /^#[0-9A-Fa-f]{6}$/.test(entry.color || '') ? entry.color : '#4C8DFF',
+                'aria-label': translate('customColor'),
+                title: translate('customColor'),
+                onChange: event => { commitColor(event.target.value) },
+              }),
+              h('input', {
+                type: 'text',
+                className: 'dws-customInput',
+                value: colorText,
+                placeholder: translate('hexPlaceholder'),
+                'aria-label': translate('customColor'),
+                'aria-invalid': colorError ? 'true' : 'false',
+                spellCheck: false,
+                onChange: event => {
+                  const value = event.target.value
+                  setColorText(value)
+                  const next = normalizeHex(value)
+                  if (next !== null) { setColorError(false); apply({ color: next, inheritBg: null }) }
+                  else setColorError(true)
+                },
+                onBlur: event => { if (!commitColor(event.target.value)) setColorError(true) },
+                onKeyDown: event => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault()
+                    if (commitColor(event.currentTarget.value)) { event.currentTarget.blur(); setExpanded(null) }
+                  }
+                },
+              }),
             ),
-            h('div', { className: 'dws-subGroup' },
-              h('div', { className: 'dws-label' }, translate('color')),
-              h('div', { className: 'dws-cells', 'data-dws-color-grid': 'main' }, COLORS.map(colorCell)),
-              h('div', { className: 'dws-customBlock' },
-                h('div', { className: 'dws-custom' },
-                  h('input', {
-                    type: 'color',
-                    className: 'dws-colorPicker',
-                    value: /^#[0-9A-Fa-f]{6}$/.test(entry.color || '') ? entry.color : '#4C8DFF',
-                    'aria-label': translate('customColor'),
-                    title: translate('customColor'),
-                    onChange: event => { commitColor(event.target.value) },
-                  }),
-                  h('input', {
-                    type: 'text',
-                    className: 'dws-customInput',
-                    value: colorText,
-                    placeholder: translate('hexPlaceholder'),
-                    'aria-label': translate('customColor'),
-                    'aria-invalid': colorError ? 'true' : 'false',
-                    spellCheck: false,
-                    onChange: event => {
-                      const value = event.target.value
-                      setColorText(value)
-                      const next = normalizeHex(value)
-                      if (next !== null) { setColorError(false); apply({ color: next, inheritBg: null }) }
-                      else setColorError(true)
-                    },
-                    onBlur: event => { if (!commitColor(event.target.value)) setColorError(true) },
-                    onKeyDown: event => { if (event.key === 'Enter') { event.preventDefault(); if (commitColor(event.currentTarget.value)) event.currentTarget.blur() } },
-                  }),
-                ),
-                colorError ? h('p', { className: 'dws-fieldError', role: 'alert', 'data-dws-color-error': '1' }, translate('colorInvalid')) : null,
-              ),
-            ),
-          )
-        } else if (section === 'text') {
-          body = h('section', { className: 'dws-panel dws-subPanel', 'data-dws-subpanel': 'text', 'aria-label': translate('textColor') },
-            h('div', { className: 'dws-label dws-sectionTitle' },
-              h('span', null, translate('textColor')),
-              h('button', {
-                type: 'button',
-                className: 'dws-btn dws-small',
-                'aria-pressed': entry.textColor === null && !entry.inheritText ? 'true' : 'false',
-                'data-dws-text-default': '1',
-                onClick: () => { setPendingConfirm(null); setTextColorError(false); apply({ textColor: null, inheritText: null }) },
-              }, translate('textColor.default')),
-            ),
-            h('div', { className: 'dws-cells', 'data-dws-color-grid': 'text' }, COLORS.map(textColorCell)),
-            h('div', { className: 'dws-customBlock' },
-              h('div', { className: 'dws-custom' },
-                h('input', {
-                  type: 'color',
-                  className: 'dws-colorPicker',
-                  value: /^#[0-9A-Fa-f]{6}$/.test(entry.textColor || '') ? entry.textColor : readableTextColor(entry.color || '#4C8DFF'),
-                  'aria-label': translate('customTextColor'),
-                  title: translate('customTextColor'),
-                  onChange: event => {
-                    const next = normalizeHex(event.target.value)
-                    if (next !== null) { changeTextColor(next, null); setTextColorError(false); setTextColorText(next) }
-                  },
-                }),
-                h('input', {
-                  type: 'text',
-                  className: 'dws-customInput',
-                  value: textColorText,
-                  placeholder: translate('hexPlaceholder'),
-                  'aria-label': translate('customTextColor'),
-                  'aria-invalid': textColorError ? 'true' : 'false',
-                  spellCheck: false,
-                  onChange: event => {
-                    const value = event.target.value
-                    setTextColorText(value)
-                    const trimmed = value.trim()
-                    if (trimmed === '') { setTextColorError(false); changeTextColor(null, null); return }
-                    const next = normalizeHex(trimmed)
-                    if (next !== null) { setTextColorError(false); changeTextColor(next, null) }
-                    else setTextColorError(true)
-                  },
-                  onBlur: event => { if (!commitTextColor(event.target.value)) setTextColorError(true) },
-                  onKeyDown: event => { if (event.key === 'Enter') { event.preventDefault(); if (commitTextColor(event.currentTarget.value)) event.currentTarget.blur() } },
-                }),
-              ),
-              textColorError ? h('p', { className: 'dws-fieldError', role: 'alert', 'data-dws-color-error': '2' }, translate('colorInvalid')) : null,
-            ),
-            parentId !== null
-              ? h('div', { className: 'dws-inheritBlock' },
-                  h('div', { className: 'dws-label' }, translate('inherit') + (parentLabel !== '' ? ' · ' + parentLabel : '')),
-                  h('div', { className: 'dws-inherit' },
-                    h('button', {
-                      type: 'button',
-                      className: 'dws-toggle',
-                      'aria-pressed': entry.inheritBg ? 'true' : 'false',
-                      onClick: () => apply({ inheritBg: entry.inheritBg ? null : true }),
-                    }, translate('inheritBg')),
-                    h('button', {
-                      type: 'button',
-                      className: 'dws-toggle',
-                      'aria-pressed': entry.inheritText ? 'true' : 'false',
-                      onClick: () => { setTextColorError(false); apply({ inheritText: entry.inheritText ? null : true }) },
-                    }, translate('inheritText')),
-                  ),
-                  h('p', { className: 'dws-hint' }, translate('inheritHint')),
-                )
-              : null,
-          )
-        } else {
-          body = h('section', { className: 'dws-panel dws-subPanel', 'data-dws-subpanel': 'tools', 'aria-label': translate('tools') },
-            h('div', { className: 'dws-tools' },
-              h('button', {
-                type: 'button',
-                className: 'dws-btn dws-small',
-                'data-dws-auto-color': '1',
-                onClick: applyAutoColor,
-              }, translate('autoColor')),
-            ),
-            h('p', { className: 'dws-hint' }, translate('tools.hint')),
-            toolMessage.text !== ''
-              ? h('p', { className: toolMessage.kind === 'error' ? 'dws-error' : 'dws-ok', role: toolMessage.kind === 'error' ? 'alert' : 'status' }, toolMessage.text)
-              : null,
-          )
-        }
-        return h('div', {
-          className: 'dws-card dws-dialogCard dws-subCard',
-          'data-dws-dialog': 'appearance-section',
-          'data-dws-subsection': section,
-          tabIndex: -1,
-          role: 'dialog',
-          'aria-modal': 'true',
-          'aria-label': sectionTitle,
-          style: cardStyle,
-          onClick: event => event.stopPropagation(),
-        },
-        h('div', { className: 'dws-identity' },
-          h('button', {
-            type: 'button',
-            className: 'dws-backBtn',
-            'data-dws-sub-back': '1',
-            'aria-label': translate('sub.back'),
-            title: translate('sub.back'),
-            onClick: () => openDialog(originForSection),
-          }, '‹'),
-          h('span', { className: 'dws-identityBadge' }, h(Badge, { entry, size: 30 })),
-          h('div', { className: 'dws-identityText' },
-            h('h2', { className: 'dws-title dws-identityTitle' }, sectionTitle),
-            h('p', { className: 'dws-sub' }, payload.displayTitle || payload.workspaceId),
+            colorError ? h('p', { className: 'dws-fieldError', role: 'alert', 'data-dws-color-error': '1' }, translate('colorInvalid')) : null,
           ),
-          closeButton,
-        ),
-        body,
-        h('div', { className: 'dws-foot' },
-          h('button', { type: 'button', className: 'dws-btn dws-btnPrimary', 'data-dws-save': '1', onClick: () => openDialog(originForSection) }, translate('done')),
-        ))
+        )
+      } else if (expanded === 'text') {
+        panelBody = h('div', { className: 'dws-inlineSection', 'data-dws-inline-section': 'text' },
+          h('div', { className: 'dws-label dws-sectionTitle' },
+            h('span', null, translate('textColor')),
+            h('button', {
+              type: 'button',
+              className: 'dws-btn dws-small',
+              'aria-pressed': entry.textColor === null && !entry.inheritText ? 'true' : 'false',
+              'data-dws-text-default': '1',
+              onClick: () => { setTextColorError(false); applyChoice({ textColor: null, inheritText: null }) },
+            }, translate('textColor.default')),
+          ),
+          h('div', { className: 'dws-cells', 'data-dws-color-grid': 'text' }, COLORS.map(textColorCell)),
+          h('div', { className: 'dws-customBlock' },
+            h('div', { className: 'dws-custom' },
+              h('input', {
+                type: 'color',
+                className: 'dws-colorPicker',
+                value: /^#[0-9A-Fa-f]{6}$/.test(entry.textColor || '') ? entry.textColor : readableTextColor(entry.color || '#4C8DFF'),
+                'aria-label': translate('customTextColor'),
+                title: translate('customTextColor'),
+                onChange: event => {
+                  const next = normalizeHex(event.target.value)
+                  if (next !== null) { changeTextColor(next, null); setTextColorError(false); setTextColorText(next) }
+                },
+              }),
+              h('input', {
+                type: 'text',
+                className: 'dws-customInput',
+                value: textColorText,
+                placeholder: translate('hexPlaceholder'),
+                'aria-label': translate('customTextColor'),
+                'aria-invalid': textColorError ? 'true' : 'false',
+                spellCheck: false,
+                onChange: event => {
+                  const value = event.target.value
+                  setTextColorText(value)
+                  const trimmed = value.trim()
+                  if (trimmed === '') { setTextColorError(false); changeTextColor(null, null); return }
+                  const next = normalizeHex(trimmed)
+                  if (next !== null) { setTextColorError(false); changeTextColor(next, null) }
+                  else setTextColorError(true)
+                },
+                onBlur: event => { if (!commitTextColor(event.target.value)) setTextColorError(true) },
+                onKeyDown: event => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault()
+                    if (commitTextColor(event.currentTarget.value)) { event.currentTarget.blur(); setExpanded(null) }
+                  }
+                },
+              }),
+            ),
+            textColorError ? h('p', { className: 'dws-fieldError', role: 'alert', 'data-dws-color-error': '2' }, translate('colorInvalid')) : null,
+          ),
+          parentId !== null
+            ? h('div', { className: 'dws-inheritBlock' },
+                h('div', { className: 'dws-label' }, translate('inherit') + (parentLabel !== '' ? ' · ' + parentLabel : '')),
+                h('div', { className: 'dws-inherit' },
+                  h('button', {
+                    type: 'button',
+                    className: 'dws-toggle',
+                    'aria-pressed': entry.inheritBg ? 'true' : 'false',
+                    onClick: () => apply({ inheritBg: entry.inheritBg ? null : true }),
+                  }, translate('inheritBg')),
+                  h('button', {
+                    type: 'button',
+                    className: 'dws-toggle',
+                    'aria-pressed': entry.inheritText ? 'true' : 'false',
+                    onClick: () => { setTextColorError(false); apply({ inheritText: entry.inheritText ? null : true }) },
+                  }, translate('inheritText')),
+                ),
+                h('p', { className: 'dws-hint' }, translate('inheritHint')),
+              )
+            : null,
+        )
+      } else if (expanded === 'tools') {
+        panelBody = h('div', { className: 'dws-inlineSection', 'data-dws-inline-section': 'tools' },
+          h('div', { className: 'dws-tools' },
+            h('button', {
+              type: 'button',
+              className: 'dws-btn dws-small',
+              'data-dws-auto-color': '1',
+              onClick: applyAutoColor,
+            }, translate('autoColor')),
+          ),
+          h('p', { className: 'dws-hint' }, translate('tools.hint')),
+        )
       }
-
-      const entryRow = (key, title, summary, preview, action, attrs, actionLabel) => h('button', Object.assign({
-        type: 'button',
-        className: 'dws-entryRow',
-        onClick: action,
-      }, attrs || {}),
-        h('span', { className: 'dws-entryPreview', 'aria-hidden': 'true' }, preview),
-        h('span', { className: 'dws-entryText' },
-          h('span', { className: 'dws-entryTitle' }, title),
-          h('span', { className: 'dws-entrySummary' }, summary),
-        ),
-        h('span', { className: 'dws-entryAction', 'data-dws-entry-action': key, 'aria-hidden': 'true' }, actionLabel),
-      )
+      const inlineBubble = expanded !== null && panelBody !== null ? h('div', {
+        className: 'dws-inlineBubble',
+        'data-dws-inline-panel': expanded,
+        'data-dws-inline-bubble': '1',
+        id: 'dws-inline-panel',
+        role: 'region',
+        'aria-label': panelTitle,
+      }, panelBody) : null
 
       let surface = defaultWorkspaceSurface()
       try {
@@ -3874,6 +3884,7 @@ window.__ModuleLoader__.load({
       const previewBorder = entry.color ? familyBorderOf(entry.color, surface, opacity) : 'var(--dsw-alias-border-l2, rgba(128,128,128,.24))'
       const previewStyle = { background: previewBg, borderColor: previewBorder }
       if (entry.textColor) previewStyle.color = entry.textColor
+
       return h('div', {
         className: 'dws-card dws-dialogCard',
         'data-dws-dialog': 'appearance',
@@ -3884,24 +3895,74 @@ window.__ModuleLoader__.load({
         style: cardStyle,
         onClick: event => event.stopPropagation(),
       },
-      h('div', { className: 'dws-identity' },
-        h('span', { className: 'dws-identityBadge' }, h(Badge, { entry, size: 30 })),
-        h('div', { className: 'dws-identityText' },
-          h('h2', { className: 'dws-title dws-identityTitle' }, payload.displayTitle || payload.workspaceId),
-          h('p', { className: 'dws-sub' }, translate('dialog.subtitle')),
+      h('div', { className: 'dws-cardHero', 'data-dws-live-preview': '1', style: previewStyle },
+        h('div', { className: 'dws-heroTop' },
+          h('button', {
+            type: 'button',
+            className: 'dws-heroIconBtn',
+            'data-dws-inline-trigger': 'icon',
+            'data-dws-inline-icon': '1',
+            'aria-expanded': expanded === 'icon' ? 'true' : 'false',
+            'aria-label': translate('appearance.editIcon') + ': ' + (entry.icon || translate('icon.auto')),
+            title: translate('appearance.editIcon'),
+            onClick: () => togglePanel('icon'),
+          }, h(Badge, { entry, size: 34 })),
+          h('div', { className: 'dws-identityText dws-heroText' },
+            h('h2', { className: 'dws-title dws-heroTitle' },
+              h('button', {
+                type: 'button',
+                className: 'dws-heroTitleBtn',
+                'data-dws-inline-trigger': 'text',
+                'data-dws-inline-title': '1',
+                'aria-expanded': expanded === 'text' ? 'true' : 'false',
+                'aria-label': translate('appearance.editText') + ': ' + textSummary,
+                title: translate('appearance.editText'),
+                onClick: () => togglePanel('text'),
+              }, heroTitle),
+            ),
+            h('p', { className: 'dws-sub' }, translate('dialog.subtitle')),
+          ),
+          closeButton,
         ),
-        closeButton,
-      ),
-      h('div', { className: 'dws-livePreviewWrap' },
-        h('span', { className: 'dws-previewCaption' }, translate('preview.label')),
-        h('div', { className: 'dws-livePreview', 'data-dws-live-preview': '1', style: previewStyle },
-          h(Badge, { entry, size: 28 }),
-          h('span', { className: 'dws-livePreviewTitle' }, payload.displayTitle || payload.workspaceId),
-          childCount > 0 ? h('span', { className: 'dws-livePreviewCount' }, String(childCount)) : null,
+        h('div', { className: 'dws-heroMeta' },
+          h('button', {
+            type: 'button',
+            className: 'dws-metaChip',
+            'data-dws-inline-trigger': 'color',
+            'data-dws-inline-color': '1',
+            'aria-expanded': expanded === 'color' ? 'true' : 'false',
+            title: translate('appearance.editColor') + ': ' + (entry.color || '#4C8DFF'),
+            onClick: () => togglePanel('color'),
+          },
+          h('span', { className: 'dws-metaSwatch', 'aria-hidden': 'true', style: { background: entry.color || '#4C8DFF' } }),
+          h('span', null, translate('color') + ' '), h('span', { className: 'dws-metaValue' }, entry.color || '#4C8DFF')),
+          h('button', {
+            type: 'button',
+            className: 'dws-metaChip',
+            'data-dws-inline-trigger': 'text',
+            'data-dws-inline-text': '1',
+            'aria-expanded': expanded === 'text' ? 'true' : 'false',
+            title: translate('appearance.editText') + ': ' + textSummary,
+            onClick: () => togglePanel('text'),
+          }, h('span', { className: 'dws-metaGlyph', 'aria-hidden': 'true' }, 'Aa'), h('span', { className: 'dws-metaValue' }, textSummary)),
+          h('button', {
+            type: 'button',
+            className: 'dws-metaChip',
+            'data-dws-inline-trigger': 'tools',
+            'data-dws-inline-tools': '1',
+            'aria-expanded': expanded === 'tools' ? 'true' : 'false',
+            title: translate('tools.hint'),
+            onClick: () => togglePanel('tools'),
+          }, h('span', { className: 'dws-metaGlyph', 'aria-hidden': 'true' }, '✦'), h('span', null, translate('tools'))),
         ),
       ),
+      inlineBubble,
+      toolMessage.text !== '' ? h('p', {
+        className: 'dws-inlineStatus ' + (toolMessage.kind === 'error' ? 'dws-error' : 'dws-ok'),
+        role: toolMessage.kind === 'error' ? 'alert' : 'status',
+        'data-dws-inline-status': '1',
+      }, toolMessage.text) : null,
       h('section', { className: 'dws-panel dws-entryPanel', 'data-dws-section': 'overview', 'aria-label': translate('appearance.title') },
-        entryRow('icon-color', translate('appearance.iconColor'), iconSummary, h(Badge, { entry, size: 24 }), () => { setPendingConfirm(null); openSection('icon-color') }, { 'data-dws-open-sub': 'icon-color' }, '›'),
         h('div', { className: 'dws-opacityRow', 'data-dws-opacity-row': '1' },
           h('div', { className: 'dws-opacityTop' },
             h('span', { className: 'dws-opacityLabel' }, translate('opacity.label')),
@@ -3932,17 +3993,18 @@ window.__ModuleLoader__.load({
           }),
           h('span', { className: 'dws-opacityHint' }, translate('opacity.hint')),
         ),
-        entryRow('children', translate('sub.title'), childCount === 0 ? translate('sub.empty') : String(childCount) + ' ' + translate('sub.count'), h('span', { className: 'dws-entryGlyph' }, '☰'), () => { setPendingConfirm(null); openChildren() }, { 'data-dws-manage-children': '1' }, '›'),
-        h('details', { className: 'dws-more', 'data-dws-more': '1' },
-          h('summary', null,
-            h('span', { className: 'dws-moreTitle' }, translate('appearance.more')),
-            h('span', { className: 'dws-moreChevron', 'aria-hidden': 'true' }, '›'),
-          ),
-          h('div', { className: 'dws-moreBody' },
-            entryRow('text', translate('textColor'), textSummary, h('span', { className: 'dws-entryGlyph' }, 'Aa'), () => { setPendingConfirm(null); openSection('text') }, { 'data-dws-open-sub': 'text' }, '›'),
-            entryRow('tools', translate('tools'), translate('tools.summary'), h('span', { className: 'dws-entryGlyph' }, '⚙'), () => { setPendingConfirm(null); openSection('tools') }, { 'data-dws-open-sub': 'tools' }, '›'),
-          ),
+        h('button', {
+          type: 'button',
+          className: 'dws-entryRow',
+          'data-dws-manage-children': '1',
+          onClick: () => { setPendingConfirm(null); setExpanded(null); openChildren() },
+        },
+        h('span', { className: 'dws-entryPreview', 'aria-hidden': 'true' }, h('span', { className: 'dws-entryGlyph' }, '☰')),
+        h('span', { className: 'dws-entryText' },
+          h('span', { className: 'dws-entryTitle' }, translate('sub.title')),
+          h('span', { className: 'dws-entrySummary' }, childCount === 0 ? translate('sub.empty') : String(childCount) + ' ' + translate('sub.count')),
         ),
+        h('span', { className: 'dws-entryAction', 'data-dws-entry-action': 'children', 'aria-hidden': 'true' }, '›')),
       ),
       h('p', { className: 'dws-hint' }, translate('hint')),
       h('div', { className: 'dws-foot dws-appearanceFoot' },
@@ -4660,8 +4722,11 @@ window.__ModuleLoader__.load({
       reset: 'Reset',
       done: 'Done',
       hint: 'Changes save automatically on this machine and only apply to this workspace.',
-      'dialog.subtitle': 'Appearance and sub-workspaces',
+      'dialog.subtitle': 'Tap the icon, title or colour chips to edit — a choice folds straight back into this card.',
       'appearance.iconColor': 'Icon and colour',
+      'appearance.editIcon': 'Change icon',
+      'appearance.editColor': 'Change workspace colour',
+      'appearance.editText': 'Change title text colour',
       'appearance.edit': 'Edit',
       'appearance.open': 'Open',
       'appearance.manage': 'Manage',
@@ -4834,8 +4899,11 @@ window.__ModuleLoader__.load({
       reset: '恢复默认',
       done: '完成',
       hint: '改动会自动保存在本机，并且只对当前工作区生效。',
-      'dialog.subtitle': '外观与子工作区',
+      'dialog.subtitle': '点图标、标题或颜色即可修改，选完自动回到这张卡片。',
       'appearance.iconColor': '图标与颜色',
+      'appearance.editIcon': '修改图标',
+      'appearance.editColor': '修改工作区颜色',
+      'appearance.editText': '修改标题文字颜色',
       'appearance.edit': '编辑',
       'appearance.open': '打开',
       'appearance.manage': '管理',
@@ -5127,6 +5195,9 @@ window.__ModuleLoader__.load({
       'confirm.followReset': en['confirm.followReset'],
       'dialog.subtitle': en['dialog.subtitle'],
       'appearance.iconColor': en['appearance.iconColor'],
+      'appearance.editIcon': en['appearance.editIcon'],
+      'appearance.editColor': en['appearance.editColor'],
+      'appearance.editText': en['appearance.editText'],
       'appearance.edit': en['appearance.edit'],
       'appearance.open': en['appearance.open'],
       'appearance.manage': en['appearance.manage'],

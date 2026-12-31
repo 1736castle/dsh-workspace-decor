@@ -897,7 +897,7 @@ test('workspace surfaces are opaque by default and the opacity control blends th
     assert.equal(familyBg(), solidBg)
     assert.equal(familyBg().includes('transparent'), false, 'default card cards are fully opaque')
     assert.equal(familyBorder().includes('transparent'), false)
-    assert.equal(familyBg().startsWith('color-mix(in srgb, ' + color + ' 20%, rgb(28, 30, 35))'), true)
+    assert.equal(familyBg().startsWith('color-mix(in srgb, ' + color + ' 44%, rgb(28, 30, 35))'), true, 'the solid end carries a richer colour share so 100% reads as opaque')
 
     // Changing one workspace's opacity never changes its logical child or sibling.
     api.setWorkspaceOpacity(layout.idsByKey.F, 45)
@@ -908,6 +908,7 @@ test('workspace surfaces are opaque by default and the opacity control blends th
     assert.equal(familyBg().endsWith('45%, transparent)'), true)
     assert.equal(familyBorder().includes('transparent'), true)
     assert.equal(childBg(), api.familyBgOf(color, 'rgb(28, 30, 35)', 100), 'the child card keeps its own opacity')
+    assert.equal(api.familyBgOf(color, 'rgb(28, 30, 35)', 100), 'color-mix(in srgb, ' + color + ' 44%, rgb(28, 30, 35))')
     assert.equal(api.workspaceColorOn(color, 30, 'rgb(28, 30, 35)', 45).endsWith('45%, transparent)'), true)
     assert.equal(api.workspaceColorOn(color, 30, 'rgb(28, 30, 35)', 0), 'transparent')
 
@@ -975,6 +976,7 @@ test('new appearance strings exist in both Chinese and English catalogues', () =
   for (const key of [
     'appearance.title', 'opacity.label', 'opacity.hint', 'opacity.reset',
     'dialog.subtitle', 'dialog.close', 'icon.auto', 'tools.summary', 'tools.hint',
+    'appearance.editIcon', 'appearance.editColor', 'appearance.editText',
     'sub.count', 'sub.removeFromParent', 'sub.detached', 'sub.back', 'sub.viewHint',
   ]) {
     assert.equal(typeof api.en[key], 'string', key + ' en')

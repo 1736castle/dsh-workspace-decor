@@ -86,7 +86,12 @@ if (!/export function apply\(\) \{\}/.test(host)) fail('index.js should export t
 
 const testScript = manifest.scripts && typeof manifest.scripts.test === 'string' ? manifest.scripts.test : ''
 if (!testScript.includes('test/relation.test.mjs') || !testScript.includes('test/relation-ui.test.mjs')) fail('package.json test script does not run both relation suites')
-if (manifest.engines === undefined || manifest.engines.dsh !== '^0.3.0-rc.5') fail('package.json engines.dsh should stay aligned with DSH 0.3.0-rc.5')
+const dshRange = manifest.engines && typeof manifest.engines.dsh === 'string' ? manifest.engines.dsh : ''
+// 0.4 is a semver prerelease line: '^0.4.0' does NOT match 0.4.0-rc.2, so the
+// floor has to carry the prerelease suffix. Both lines must stay declared or the
+// browser half silently stops loading on one of them.
+if (!dshRange.split('||').some(part => part.trim() === '^0.3.0-rc.5')) fail('package.json engines.dsh dropped the DSH 0.3.0-rc.5 line')
+if (!dshRange.split('||').some(part => part.trim() === '^0.4.0-0')) fail('package.json engines.dsh is missing the DSH 0.4 prerelease line (^0.4.0-0)')
 
 console.log('client service and relation-only check OK')
 console.log('  address : ' + client.length + ' js bytes / ' + client.split('\n').length + ' lines')
